@@ -172,6 +172,54 @@ struct MixConsoleView: View {
                                     .tint(AppTheme.accentSecondary)
                                 }
                             }
+
+                            // Auto-DJ smooth transition button (Deck A -> Deck B)
+                            VStack(spacing: 8) {
+                                HStack {
+                                    Text("Transition Auto-DJ : \(Int(PlayerSettings.shared.autoDJTransitionDuration)) s")
+                                        .font(.caption.monospacedDigit().weight(.semibold))
+                                        .foregroundStyle(AppTheme.textSecondary)
+                                    Spacer()
+                                    if audio.isAutoDJRunning {
+                                        Text("\(Int(audio.autoDJProgress * 100))%")
+                                            .font(.caption.monospacedDigit().weight(.bold))
+                                            .foregroundStyle(AppTheme.accent)
+                                    }
+                                }
+
+                                Slider(
+                                    value: Binding(
+                                        get: { PlayerSettings.shared.autoDJTransitionDuration },
+                                        set: { PlayerSettings.shared.autoDJTransitionDuration = $0 }
+                                    ),
+                                    in: 2...16,
+                                    step: 1
+                                )
+                                .tint(AppTheme.accent)
+
+                                Button {
+                                    if audio.isAutoDJRunning {
+                                        audio.cancelAutoDJTransition()
+                                    } else {
+                                        audio.triggerAutoDJTransition()
+                                    }
+                                } label: {
+                                    Label(
+                                        audio.isAutoDJRunning ? "Annuler la transition Auto-DJ" : "Lancer Auto-DJ (A → B)",
+                                        systemImage: audio.isAutoDJRunning ? "stop.circle.fill" : "waveform.path.ecg"
+                                    )
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(audio.isAutoDJRunning ? .white : AppTheme.buttonPrimaryFg)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(
+                                        audio.isAutoDJRunning ? AppTheme.danger : AppTheme.buttonPrimaryBg,
+                                        in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.top, 4)
                         }
 
                         // Auto-crossfade between queued songs

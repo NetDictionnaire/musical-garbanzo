@@ -9,6 +9,9 @@ struct WaveformScrubberView: View {
     let playedColor: Color
     let unplayedColor: Color
     let textColor: Color
+    var loopA: Double? = nil
+    var loopB: Double? = nil
+    var isLoopEnabled: Bool = false
     let onSeek: (Double) -> Void
 
     @State private var samples: [CGFloat] = []
@@ -38,17 +41,41 @@ struct WaveformScrubberView: View {
                 let barWidth = max(2, (totalWidth - spacing * CGFloat(activeSamples.count - 1)) / CGFloat(activeSamples.count))
                 let maxBarHeight = geo.size.height
 
-                HStack(alignment: .center, spacing: spacing) {
-                    ForEach(0..<activeSamples.count, id: \.self) { idx in
-                        let barPos = Double(idx) / Double(max(1, activeSamples.count - 1))
-                        let isPlayed = barPos <= effectiveProgress
-                        let h = max(4, activeSamples[idx] * maxBarHeight)
-                        Capsule()
-                            .fill(isPlayed ? playedColor : unplayedColor)
-                            .frame(width: barWidth, height: h)
+                ZStack(alignment: .leading) {
+                    // Optional A-B loop highlight region behind the waveform
+                    if let a = loopA, let b = loopB, duration > 0, b > a {
+                        let startFrac = max(0, min(1, a / duration))
+                        let endFrac = max(startFrac, min(1, b / duration))
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(AppTheme.accent.opacity(isLoopEnabled ? 0.22 : 0.10))
+                            .frame(width: max(4, totalWidth * CGFloat(endFrac - startFrac)), height: maxBarHeight)
+                            .offset(x: totalWidth * CGFloat(startFrac))
+                    }
+
+                    HStack(alignment: .center, spacing: spacing) {
+                        ForEach(0..<activeSamples.count, id: \.self) { idx in
+                            let barPos = Double(idx) / Double(max(1, activeSamples.count - 1))
+                            let isPlayed = barPos <= effectiveProgress
+                            let h = max(4, activeSamples[idx] * maxBarHeight)
+                            Capsule()
+                                .fill(isPlayed ? playedColor : unplayedColor)
+                                .frame(width: barWidth, height: h)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+
+                    // A and B marker pins
+                    if let a = loopA, duration > 0 {
+                        let ax = totalWidth * CGFloat(max(0, min(1, a / duration)))
+                        markerPin(label: "A", color: AppTheme.accent)
+                            .offset(x: ax - 7)
+                    }
+                    if let b = loopB, duration > 0 {
+                        let bx = totalWidth * CGFloat(max(0, min(1, b / duration)))
+                        markerPin(label: "B", color: AppTheme.warning)
+                            .offset(x: bx - 7)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -94,6 +121,20 @@ struct WaveformScrubberView: View {
             samples = await Self.extractWaveform(url: audioURL, count: barCount)
                 ?? Self.fallbackSamples(seed: trackID.uuidString, count: barCount)
         }
+    }
+
+    private func markerPin(label: String, color: Color) -> some View {
+        VStack(spacing: 1) {
+            Text(label)
+                .font(.system(size: 8, weight: .black))
+                .foregroundStyle(color.luminance < 0.52 ? .white : .black)
+                .frame(width: 14, height: 14)
+                .background(color, in: Circle())
+            Rectangle()
+                .fill(color.opacity(0.9))
+                .frame(width: 2, height: 32)
+        }
+        .allowsHitTesting(false)
     }
 
     static func fallbackSamples(seed: String, count: Int) -> [CGFloat] {

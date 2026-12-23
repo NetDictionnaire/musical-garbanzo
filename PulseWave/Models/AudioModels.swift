@@ -19,6 +19,31 @@ final class Track {
     var backgroundColorHex: String
     /// Optional custom title text color (nil = theme default)
     var titleColorHex: String?
+    /// Comma-separated mood/genre tags (e.g. "Gym,Nuit,Slowed")
+    var tagsCSV: String?
+    /// Free-text or timestamped `.lrc` lyrics
+    var lyricsText: String?
+    /// Custom background blur radius (`0...30`, nil = auto)
+    var backgroundBlur: Double?
+    /// Custom background dim opacity (`0...0.85`, nil = auto)
+    var backgroundDim: Double?
+    /// Cumulative local listening time in seconds
+    var totalListenSeconds: Double?
+    /// Saved A-B loop markers in seconds
+    var abLoopStart: Double?
+    var abLoopEnd: Double?
+    /// Per-track audio + visualizer profile (optional lightweight-migration scalars)
+    var perTrackProfileEnabled: Bool?
+    var preferredPreservePitch: Bool?
+    var preferredEQGainsCSV: String?
+    var preferredReverbMix: Float?
+    var preferredVisualizerStyleRaw: String?
+    var preferredVisualizerPlacementRaw: String?
+    var preferredVisualizerShapeRaw: String?
+    var preferredVisualizerColorHex: String?
+    var preferredVisualizerSensitivity: Double?
+    var preferredVisualizerThickness: Double?
+    var preferredVisualizerGlow: Double?
     var sourceRaw: String
     var sourceURL: String?
     var isFavorite: Bool
@@ -80,6 +105,56 @@ final class Track {
     var source: ImportSource {
         get { ImportSource(rawValue: sourceRaw) ?? .files }
         set { sourceRaw = newValue.rawValue }
+    }
+
+    var tags: [String] {
+        get {
+            guard let csv = tagsCSV, !csv.isEmpty else { return [] }
+            return csv
+                .split(separator: ",")
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        set {
+            var seen = Set<String>()
+            let cleaned = newValue
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "") }
+                .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+            tagsCSV = cleaned.isEmpty ? nil : cleaned.joined(separator: ",")
+        }
+    }
+
+    var preferredEQGains: [Float]? {
+        get {
+            guard let csv = preferredEQGainsCSV, !csv.isEmpty else { return nil }
+            let vals = csv.split(separator: ",").compactMap { Float($0) }
+            return vals.count == 10 ? vals : nil
+        }
+        set {
+            if let vals = newValue, vals.count == 10 {
+                preferredEQGainsCSV = vals.map { String(format: "%.2f", $0) }.joined(separator: ",")
+            } else {
+                preferredEQGainsCSV = nil
+            }
+        }
+    }
+
+    var hasCustomVisualizer: Bool {
+        preferredVisualizerStyleRaw != nil ||
+        preferredVisualizerPlacementRaw != nil ||
+        preferredVisualizerShapeRaw != nil ||
+        preferredVisualizerColorHex != nil ||
+        preferredVisualizerSensitivity != nil ||
+        preferredVisualizerThickness != nil ||
+        preferredVisualizerGlow != nil
+    }
+
+    var hasCustomAudioProfile: Bool {
+        perTrackProfileEnabled == true
+    }
+
+    var listenSeconds: Double {
+        totalListenSeconds ?? 0
     }
 
     var audioURL: URL {

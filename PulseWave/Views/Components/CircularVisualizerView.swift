@@ -7,6 +7,9 @@ struct CircularVisualizerView: View {
     let color: Color
     let innerRadius: CGFloat
     let maxBarLength: CGFloat
+    var sensitivity: Double = 1.0
+    var thickness: Double = 1.0
+    var glow: Double = 0.35
     var isOverlay: Bool = false
 
     var body: some View {
@@ -14,19 +17,25 @@ struct CircularVisualizerView: View {
             Canvas { context, size in
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
                 let count = max(16, levels.count)
-                let radius = innerRadius + CGFloat(bassLevel) * (isOverlay ? 2.5 : 5.0)
+                let sens = max(0.4, min(2.5, sensitivity))
+                let thick = CGFloat(max(0.5, min(2.2, thickness)))
+                let glowAmt = max(0.0, min(1.0, glow))
+                let radius = innerRadius + CGFloat(min(1.5, Double(bassLevel) * sens)) * (isOverlay ? 2.5 : 5.0)
                 let twoPi = Double.pi * 2.0
+
+                if glowAmt > 0.05 {
+                    context.addFilter(.shadow(color: color.opacity(0.45 + 0.45 * glowAmt), radius: CGFloat(4.0 + glowAmt * 14.0)))
+                }
 
                 switch style {
                 case .off:
                     break
 
                 case .radialBars:
-                    // Exact match to reference image: crisp separated bars radiating outward
-                    let barWidth = max(2.2, min(4.2, (twoPi * Double(radius)) / Double(count) * 0.46))
+                    let barWidth = max(1.6, min(7.0, (twoPi * Double(radius)) / Double(count) * 0.44 * Double(thick)))
                     for i in 0..<count {
                         let angle = (Double(i) / Double(count)) * twoPi - Double.pi / 2
-                        let mag = CGFloat(max(0.06, min(1.0, levels[i % levels.count])))
+                        let mag = CGFloat(max(0.05, min(1.0, Double(levels[i % levels.count]) * sens)))
                         let len = max(3.5, mag * maxBarLength)
                         let p1 = point(center: center, radius: radius, angle: angle)
                         let p2 = point(center: center, radius: radius + len, angle: angle)
@@ -41,10 +50,10 @@ struct CircularVisualizerView: View {
                     }
 
                 case .mirroredBars:
-                    let barWidth = max(2.0, min(4.0, (twoPi * Double(radius)) / Double(count) * 0.44))
+                    let barWidth = max(1.5, min(6.5, (twoPi * Double(radius)) / Double(count) * 0.42 * Double(thick)))
                     for i in 0..<count {
                         let angle = (Double(i) / Double(count)) * twoPi - Double.pi / 2
-                        let mag = CGFloat(max(0.05, min(1.0, levels[i % levels.count])))
+                        let mag = CGFloat(max(0.05, min(1.0, Double(levels[i % levels.count]) * sens)))
                         let outLen = max(3, mag * maxBarLength * 0.88)
                         let inLen = max(2, mag * maxBarLength * 0.30)
                         let p1 = point(center: center, radius: max(4, radius - inLen), angle: angle)
@@ -64,44 +73,42 @@ struct CircularVisualizerView: View {
                     pts.reserveCapacity(count)
                     for i in 0..<count {
                         let angle = (Double(i) / Double(count)) * twoPi - Double.pi / 2
-                        let mag = CGFloat(max(0.04, min(1.0, levels[i % levels.count])))
+                        let mag = CGFloat(max(0.04, min(1.0, Double(levels[i % levels.count]) * sens)))
                         let r = radius + mag * maxBarLength * 0.92
                         pts.append(point(center: center, radius: r, angle: angle))
                     }
                     let closed = smoothClosedPath(points: pts)
                     if !isOverlay {
-                        context.fill(closed, with: .color(color.opacity(0.16)))
+                        context.fill(closed, with: .color(color.opacity(0.14 + 0.14 * glowAmt)))
                     }
                     context.stroke(
                         closed,
                         with: .color(color.opacity(0.92)),
-                        style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 2.6 * thick, lineCap: .round, lineJoin: .round)
                     )
-                    // Subtle secondary outer echo wave
                     var outerPts: [CGPoint] = []
                     outerPts.reserveCapacity(count)
                     for i in 0..<count {
                         let angle = (Double(i) / Double(count)) * twoPi - Double.pi / 2
-                        let mag = CGFloat(max(0.04, min(1.0, levels[(i + 2) % levels.count])))
+                        let mag = CGFloat(max(0.04, min(1.0, Double(levels[(i + 2) % levels.count]) * sens)))
                         let r = radius + 6 + mag * maxBarLength * 1.05
                         outerPts.append(point(center: center, radius: r, angle: angle))
                     }
                     context.stroke(
                         smoothClosedPath(points: outerPts),
                         with: .color(color.opacity(0.32)),
-                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 1.3 * thick, lineCap: .round, lineJoin: .round)
                     )
 
                 case .dualRing:
-                    // Continuous breathing inner ring + crisp outer radial bars
                     var ringPath = Path()
                     ringPath.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-                    context.stroke(ringPath, with: .color(color.opacity(0.75)), lineWidth: 2.2)
+                    context.stroke(ringPath, with: .color(color.opacity(0.78)), lineWidth: 2.1 * thick)
 
-                    let barWidth = max(1.8, min(3.2, (twoPi * Double(radius + 6)) / Double(count) * 0.36))
+                    let barWidth = max(1.4, min(5.5, (twoPi * Double(radius + 6)) / Double(count) * 0.36 * Double(thick)))
                     for i in 0..<count {
                         let angle = (Double(i) / Double(count)) * twoPi - Double.pi / 2
-                        let mag = CGFloat(max(0.05, min(1.0, levels[i % levels.count])))
+                        let mag = CGFloat(max(0.05, min(1.0, Double(levels[i % levels.count]) * sens)))
                         let len = max(3, mag * maxBarLength * 0.85)
                         let p1 = point(center: center, radius: radius + 6, angle: angle)
                         let p2 = point(center: center, radius: radius + 6 + len, angle: angle)
@@ -118,10 +125,10 @@ struct CircularVisualizerView: View {
                 case .dottedOrbit:
                     for i in 0..<count {
                         let angle = (Double(i) / Double(count)) * twoPi - Double.pi / 2
-                        let mag = CGFloat(max(0.05, min(1.0, levels[i % levels.count])))
+                        let mag = CGFloat(max(0.05, min(1.0, Double(levels[i % levels.count]) * sens)))
                         let r = radius + 6 + mag * maxBarLength * 0.92
                         let dotCenter = point(center: center, radius: r, angle: angle)
-                        let dotSize = 3.0 + mag * 4.5
+                        let dotSize = (2.8 + mag * 4.2) * (0.7 + 0.45 * thick)
                         let rect = CGRect(
                             x: dotCenter.x - dotSize / 2,
                             y: dotCenter.y - dotSize / 2,

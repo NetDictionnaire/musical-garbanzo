@@ -43,6 +43,15 @@ final class AudioEngineManager {
     var spectrumLevels: [Float] = Array(repeating: 0, count: 64)
     var bassLevel: Float = 0
 
+    // A-B Loop markers on the waveform
+    var loopA: Double?
+    var loopB: Double?
+    var isABLoopEnabled: Bool = false
+
+    // Auto-DJ smooth transition state (Deck A -> Deck B)
+    var isAutoDJRunning: Bool = false
+    var autoDJProgress: Double = 0
+
     var errorMessage: String?
 
     var progress: Double {
@@ -75,6 +84,8 @@ final class AudioEngineManager {
     private var isMeterTapInstalled = false
     private let meterThrottle = MeterThrottle()
     private var progressTask: Task<Void, Never>?
+    private var autoDJTask: Task<Void, Never>?
+    private var listenAccumulator: Double = 0
     private var isAutoCrossfading = false
     private var modelContextRef: ModelContext?
 
@@ -362,9 +373,37 @@ final class AudioEngineManager {
             reconnectPlayer(playerA, to: mixerA, format: file.processingFormat)
             startEngineIfNeeded()
 
-            // Optional per-track speed memory
-            if PlayerSettings.shared.rememberTrackSpeed, track.preferredSpeed > 0 {
+            // Load per-track audio profile if enabled, otherwise fall back to speed memory
+            if PlayerSettings.shared.autoApplyTrackProfiles, track.perTrackProfileEnabled == true {
+                let speed = track.preferredSpeed > 0 ? track.preferredSpeed : 1.0
+                let pitchKeep = track.preferredPreservePitch ?? preservePitch
+                applySpeedAndPitch(speed: speed, preservePitch: pitchKeep, persist: false)
+                if let customGains = track.preferredEQGains {
+                    activeEQPreset = .custom
+                    activeCustomPresetName = "Profil du son"
+                    applyEQGains(customGains, persist: false)
+                } else if let presetRaw = track.preferredEQPresetRaw,
+                          let preset = EQPresetType(rawValue: presetRaw) {
+                    activeEQPreset = preset
+                    activeCustomPresetName = nil
+                    applyEQGains(preset.gains, persist: false)
+                }
+                if let rev = track.preferredReverbMix {
+                    applyReverb(mix: rev, persist: false)
+                }
+            } else if PlayerSettings.shared.rememberTrackSpeed, track.preferredSpeed > 0 {
                 applySpeedAndPitch(speed: track.preferredSpeed, preservePitch: preservePitch, persist: false)
+            }
+
+            // Restore saved A-B loop markers for this track
+            if let a = track.abLoopStart, let b = track.abLoopEnd, b > a + 0.3, b <= duration + 0.2 {
+                loopA = a
+                loopB = min(duration, b)
+                isABLoopEnabled = false
+            } else {
+                loopA = track.abLoopStart
+                loopB = track.abLoopEnd
+                isABLoopEnabled = false
             }
 
             scheduleFrom(deck: .a, offsetSeconds: 0, file: file)
@@ -601,6 +640,141 @@ final class AudioEngineManager {
         HapticManager.selection()
     }
 
+    // MARK: - Per-Track Audio Profile
+    func saveCurrentAudioProfile(to track: Track) {
+        track.perTrackProfileEnabled = true
+        track.preferredSpeed = playbackSpeed
+        track.preferredPreservePitch = preservePitch
+        track.preferredEQPresetRaw = activeEQPreset.rawValue
+        track.preferredEQGains = eqGains
+        track.preferredReverbMix = reverbMix
+        try? modelContextRef?.save()
+        HapticManager.success()
+    }
+
+    func clearAudioProfile(for track: Track) {
+        track.perTrackProfileEnabled = false
+        track.preferredPreservePitch = nil
+        track.preferredEQPresetRaw = nil
+        track.preferredEQGains = nil
+        track.preferredReverbMix = nil
+        try? modelContextRef?.save()
+        HapticManager.warning()
+    }
+
+    // MARK: - A-B Loop
+    func setLoopA(at seconds: Double? = nil) {
+        let t = max(0, min(duration, seconds ?? currentTime))
+        loopA = t
+        if let b = loopB, b <= t + 0.3 {
+            loopB = nil
+            isABLoopEnabled = false
+        } else if loopB != nil {
+            isABLoopEnabled = true
+        }
+        currentTrack?.abLoopStart = loopA
+        currentTrack?.abLoopEnd = loopB
+        try? modelContextRef?.save()
+        HapticManager.selection()
+    }
+
+    func setLoopB(at seconds: Double? = nil) {
+        let t = max(0, min(duration, seconds ?? currentTime))
+        if let a = loopA, t > a + 0.3 {
+            loopB = t
+            isABLoopEnabled = true
+        } else {
+            loopA = 0
+            loopB = max(0.5, t)
+            isABLoopEnabled = true
+        }
+        currentTrack?.abLoopStart = loopA
+        currentTrack?.abLoopEnd = loopB
+        try? modelContextRef?.save()
+        HapticManager.selection()
+    }
+
+    func toggleABLoop() {
+        guard let a = loopA, let b = loopB, b > a + 0.3 else { return }
+        isABLoopEnabled.toggle()
+        if isABLoopEnabled && (currentTime < a || currentTime > b) {
+            seek(to: a)
+        }
+        HapticManager.selection()
+    }
+
+    func clearABLoop() {
+        loopA = nil
+        loopB = nil
+        isABLoopEnabled = false
+        currentTrack?.abLoopStart = nil
+        currentTrack?.abLoopEnd = nil
+        try? modelContextRef?.save()
+        HapticManager.light()
+    }
+
+    /// Reloads Deck A after replacing a track's audio file via re-trimming.
+    func reloadIfCurrent(_ track: Track) {
+        guard currentTrack?.id == track.id else { return }
+        let wasPlaying = isPlaying
+        play(track, openPlayer: false)
+        if !wasPlaying {
+            playerA.pause()
+            isPlaying = false
+        }
+    }
+
+    // MARK: - Auto-DJ Smooth Transition (Deck A -> Deck B)
+    func triggerAutoDJTransition(duration transitionDuration: Double? = nil) {
+        guard let deckBTrack = mixTrack, !isAutoDJRunning else { return }
+        let totalDur = max(2.0, min(16.0, transitionDuration ?? PlayerSettings.shared.autoDJTransitionDuration))
+        if !isMixPlaying {
+            startEngineIfNeeded()
+            if mixCurrentTime >= max(0, mixDuration - 0.15), let fileB {
+                seekMix(to: 0, file: fileB)
+            }
+            playerB.play()
+            isMixPlaying = true
+            startProgressLoop()
+        }
+        crossfader = 0
+        applyCrossfader()
+        isAutoDJRunning = true
+        autoDJProgress = 0
+        HapticManager.medium()
+
+        autoDJTask?.cancel()
+        autoDJTask = Task { @MainActor [weak self] in
+            let steps = max(20, Int(totalDur * 20))
+            let stepMs = Int((totalDur / Double(steps)) * 1000)
+            for step in 1...steps {
+                try? await Task.sleep(for: .milliseconds(max(20, stepMs)))
+                guard let self, !Task.isCancelled else { return }
+                let t = Double(step) / Double(steps)
+                self.autoDJProgress = t
+                self.crossfader = t
+                self.applyCrossfader()
+            }
+            guard let self else { return }
+            self.isAutoDJRunning = false
+            self.autoDJProgress = 1.0
+            let resumeTime = self.mixCurrentTime
+            self.stopAndClearMix()
+            self.play(deckBTrack, openPlayer: false)
+            if resumeTime > 0.2 {
+                self.seek(to: resumeTime)
+            }
+            HapticManager.success()
+        }
+    }
+
+    func cancelAutoDJTransition() {
+        autoDJTask?.cancel()
+        autoDJTask = nil
+        isAutoDJRunning = false
+        autoDJProgress = 0
+    }
+
     // MARK: - Dual-Deck DJ Mixer ("Mix with another song")
     func loadMixTrack(_ track: Track, autoPlay: Bool = true) {
         guard let url = ensureFileExists(track) else { return }
@@ -672,6 +846,10 @@ final class AudioEngineManager {
     }
 
     func stopAndClearMix() {
+        autoDJTask?.cancel()
+        autoDJTask = nil
+        isAutoDJRunning = false
+        autoDJProgress = 0
         scheduleTokenB += 1
         playerB.stop()
         fileB = nil
@@ -733,6 +911,23 @@ final class AudioEngineManager {
                 if self.isPlaying, let nodeTime = self.playerA.lastRenderTime, let playerTime = self.playerA.playerTime(forNodeTime: nodeTime) {
                     let elapsed = Double(playerTime.sampleTime) / playerTime.sampleRate
                     self.currentTime = max(0, min(self.duration, self.seekOffsetA + elapsed))
+
+                    // Accumulate local listening stats (flush every ~5s to keep SwiftData super light)
+                    self.listenAccumulator += 0.2
+                    if self.listenAccumulator >= 5.0, let track = self.currentTrack {
+                        track.totalListenSeconds = (track.totalListenSeconds ?? 0) + self.listenAccumulator
+                        self.listenAccumulator = 0
+                        try? self.modelContextRef?.save()
+                    }
+
+                    // A-B Loop enforcement
+                    if self.isABLoopEnabled, let a = self.loopA, let b = self.loopB, b > a + 0.3 {
+                        if self.currentTime >= b {
+                            self.seek(to: a)
+                            continue
+                        }
+                    }
+
                     self.checkAutoCrossfade()
                 }
                 if self.isMixPlaying, let nodeTime = self.playerB.lastRenderTime, let playerTime = self.playerB.playerTime(forNodeTime: nodeTime) {
@@ -740,6 +935,11 @@ final class AudioEngineManager {
                     self.mixCurrentTime = max(0, min(self.mixDuration, self.seekOffsetB + elapsed))
                 }
                 if !self.isPlaying && !self.isMixPlaying {
+                    if self.listenAccumulator > 0.5, let track = self.currentTrack {
+                        track.totalListenSeconds = (track.totalListenSeconds ?? 0) + self.listenAccumulator
+                        self.listenAccumulator = 0
+                        try? self.modelContextRef?.save()
+                    }
                     return
                 }
             }

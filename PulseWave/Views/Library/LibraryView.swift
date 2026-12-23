@@ -9,6 +9,7 @@ struct LibraryView: View {
 
     @State private var searchText = ""
     @State private var selectedSegment = 0 // 0: Titres, 1: Playlists, 2: Favoris
+    @State private var selectedTagFilter: String?
     @State private var editingTrack: Track?
     @State private var editingPlaylist: Playlist?
     @State private var showCreatePlaylist = false
@@ -16,21 +17,45 @@ struct LibraryView: View {
     @State private var newPlaylistName = ""
     @State private var newPlaylistHex = "#151822"
 
+    private var availableTags: [String] {
+        var counts: [String: Int] = [:]
+        for t in tracks {
+            for tag in t.tags { counts[tag, default: 0] += 1 }
+        }
+        return counts.sorted { $0.value > $1.value }.map { $0.key }
+    }
+
     private var filteredTracks: [Track] {
-        let base = selectedSegment == 2 ? tracks.filter { $0.isFavorite } : tracks
+        var base = selectedSegment == 2 ? tracks.filter { $0.isFavorite } : tracks
+        if let tag = selectedTagFilter {
+            base = base.filter { $0.tags.contains { $0.lowercased() == tag.lowercased() } }
+        }
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return base }
         return base.filter {
             $0.title.lowercased().contains(q) ||
             $0.artist.lowercased().contains(q) ||
-            $0.album.lowercased().contains(q)
+            $0.album.lowercased().contains(q) ||
+            $0.tags.contains { $0.lowercased().contains(q) }
+        }
+    }
+
+    private var mostPlayedTracks: [Track] {
+        tracks.filter { $0.playCount > 0 }
+            .sorted { $0.playCount > $1.playCount }
+    }
+
+    private var slowedModTracks: [Track] {
+        tracks.filter {
+            abs($0.preferredSpeed - 1.0) > 0.01 ||
+            $0.hasCustomAudioProfile ||
+            $0.tags.contains { $0.lowercased() == "slowed" }
         }
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
-                // Clean pill segment switcher matching reference aesthetic
                 HStack(spacing: 8) {
                     segmentPill("Titres (\(tracks.count))", tag: 0)
                     segmentPill("Playlists (\(playlists.count))", tag: 1)
@@ -40,61 +65,182 @@ struct LibraryView: View {
 
                 if selectedSegment == 1 {
                     ScrollView {
-                        if playlists.isEmpty {
-                            ContentUnavailableView("Aucune playlist", systemImage: "music.note.list", description: Text("Appuie sur + pour créer ta première playlist."))
-                                .padding(.top, 48)
-                        } else {
-                            LazyVStack(spacing: 10) {
-                                ForEach(playlists) { playlist in
+                        VStack(alignment: .leading, spacing: 18) {
+                            // Smart Playlists shelf
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("PLAYLISTS INTELLIGENTES")
+                                    .font(.caption.weight(.bold))
+                                    .tracking(0.8)
+                                    .foregroundStyle(AppTheme.textSecondary)
+
+                                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                                     NavigationLink {
-                                        PlaylistDetailView(playlist: playlist)
+                                        SmartPlaylistView(
+                                            title: "Plus écoutés",
+                                            subtitle: "Tes sons en boucle",
+                                            icon: "flame.fill",
+                                            accentHex: "#F97316",
+                                            tracks: mostPlayedTracks
+                                        )
                                     } label: {
-                                        HStack(spacing: 14) {
-                                            PlaylistCoverView(playlist: playlist, size: 56, cornerRadius: 16)
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(playlist.name)
-                                                    .font(.subheadline.weight(.bold))
-                                                    .foregroundStyle(AppTheme.textPrimary)
-                                                Text("\(playlist.trackIds.count) titre\(playlist.trackIds.count > 1 ? "s" : "")")
-                                                    .font(.caption)
-                                                    .foregroundStyle(AppTheme.textSecondary)
-                                            }
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .font(.caption.weight(.bold))
-                                                .foregroundStyle(AppTheme.textSecondary)
-                                        }
-                                        .pulseCard(elevated: true, padding: 10)
+                                        smartCard("Plus écoutés", count: mostPlayedTracks.count, icon: "flame.fill", hex: "#F97316")
                                     }
                                     .buttonStyle(.plain)
-                                    .contextMenu {
-                                        Button {
-                                            editingPlaylist = playlist
-                                        } label: {
-                                            Label("Éditer nom, image & couleur", systemImage: "pencil")
-                                        }
-                                        Button(role: .destructive) {
-                                            if let cover = playlist.coverURL {
-                                                try? FileManager.default.removeItem(at: cover)
+
+                                    NavigationLink {
+                                        SmartPlaylistView(
+                                            title: "Slowed & Mods",
+                                            subtitle: "Profils & vitesses custom",
+                                            icon: "speedometer",
+                                            accentHex: "#8B5CF6",
+                                            tracks: slowedModTracks
+                                        )
+                                    } label: {
+                                        smartCard("Slowed & Mods", count: slowedModTracks.count, icon: "speedometer", hex: "#8B5CF6")
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    NavigationLink {
+                                        SmartPlaylistView(
+                                            title: "Ajouts récents",
+                                            subtitle: "Derniers imports",
+                                            icon: "clock.fill",
+                                            accentHex: "#0EA5E9",
+                                            tracks: Array(tracks.prefix(20))
+                                        )
+                                    } label: {
+                                        smartCard("Ajouts récents", count: min(20, tracks.count), icon: "clock.fill", hex: "#0EA5E9")
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    NavigationLink {
+                                        SmartPlaylistView(
+                                            title: "Favoris",
+                                            subtitle: "Tes coups de cœur",
+                                            icon: "heart.fill",
+                                            accentHex: "#EC4899",
+                                            tracks: tracks.filter { $0.isFavorite }
+                                        )
+                                    } label: {
+                                        smartCard("Favoris", count: tracks.filter { $0.isFavorite }.count, icon: "heart.fill", hex: "#EC4899")
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                // Auto-generated mood/tag smart playlists
+                                if !availableTags.isEmpty {
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 8) {
+                                            ForEach(availableTags, id: \.self) { tag in
+                                                let matching = tracks.filter { $0.tags.contains { $0.lowercased() == tag.lowercased() } }
+                                                let moodHex = PresetMoodTag.allCases.first { $0.rawValue.lowercased() == tag.lowercased() }?.hex ?? "#1DB954"
+                                                NavigationLink {
+                                                    SmartPlaylistView(
+                                                        title: "#\(tag)",
+                                                        subtitle: "Ambiance",
+                                                        icon: "tag.fill",
+                                                        accentHex: moodHex,
+                                                        tracks: matching
+                                                    )
+                                                } label: {
+                                                    HStack(spacing: 5) {
+                                                        Text("#\(tag)")
+                                                            .font(.caption.weight(.bold))
+                                                        Text("· \(matching.count)")
+                                                            .font(.caption2.monospacedDigit())
+                                                            .opacity(0.75)
+                                                    }
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 12)
+                                                    .padding(.vertical, 8)
+                                                    .background(Color(hex: moodHex), in: Capsule())
+                                                }
+                                                .buttonStyle(.plain)
                                             }
-                                            context.delete(playlist)
-                                            try? context.save()
-                                            HapticManager.warning()
-                                        } label: {
-                                            Label("Supprimer la playlist", systemImage: "trash")
                                         }
                                     }
                                 }
                             }
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 28)
+
+                            // User playlists
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("MES PLAYLISTS")
+                                    .font(.caption.weight(.bold))
+                                    .tracking(0.8)
+                                    .foregroundStyle(AppTheme.textSecondary)
+
+                                if playlists.isEmpty {
+                                    ContentUnavailableView("Aucune playlist", systemImage: "music.note.list", description: Text("Appuie sur + pour créer ta première playlist."))
+                                        .padding(.top, 20)
+                                } else {
+                                    LazyVStack(spacing: 10) {
+                                        ForEach(playlists) { playlist in
+                                            NavigationLink {
+                                                PlaylistDetailView(playlist: playlist)
+                                            } label: {
+                                                HStack(spacing: 14) {
+                                                    PlaylistCoverView(playlist: playlist, size: 56, cornerRadius: 16)
+                                                    VStack(alignment: .leading, spacing: 3) {
+                                                        Text(playlist.name)
+                                                            .font(.subheadline.weight(.bold))
+                                                            .foregroundStyle(AppTheme.textPrimary)
+                                                        Text("\(playlist.trackIds.count) titre\(playlist.trackIds.count > 1 ? "s" : "")")
+                                                            .font(.caption)
+                                                            .foregroundStyle(AppTheme.textSecondary)
+                                                    }
+                                                    Spacer()
+                                                    Image(systemName: "chevron.right")
+                                                        .font(.caption.weight(.bold))
+                                                        .foregroundStyle(AppTheme.textSecondary)
+                                                }
+                                                .pulseCard(elevated: true, padding: 10)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .contextMenu {
+                                                Button {
+                                                    editingPlaylist = playlist
+                                                } label: {
+                                                    Label("Éditer nom, image & couleur", systemImage: "pencil")
+                                                }
+                                                Button(role: .destructive) {
+                                                    if let cover = playlist.coverURL {
+                                                        try? FileManager.default.removeItem(at: cover)
+                                                    }
+                                                    context.delete(playlist)
+                                                    try? context.save()
+                                                    HapticManager.warning()
+                                                } label: {
+                                                    Label("Supprimer la playlist", systemImage: "trash")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 28)
                     }
                 } else {
                     ScrollView {
                         VStack(spacing: 14) {
+                            // Tag filter pills when tags exist
+                            if !availableTags.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 7) {
+                                        filterChip("Tous", active: selectedTagFilter == nil) {
+                                            selectedTagFilter = nil
+                                        }
+                                        ForEach(availableTags, id: \.self) { tag in
+                                            filterChip("#\(tag)", active: selectedTagFilter?.lowercased() == tag.lowercased()) {
+                                                selectedTagFilter = (selectedTagFilter?.lowercased() == tag.lowercased()) ? nil : tag
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             if !filteredTracks.isEmpty {
-                                // Play & Shuffle dual pill bar matching right reference screen
                                 HStack(spacing: 12) {
                                     Button {
                                         if let first = filteredTracks.first {
@@ -123,10 +269,7 @@ struct LibraryView: View {
                                             .frame(maxWidth: .infinity)
                                             .frame(height: 44)
                                             .background(AppTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                    .strokeBorder(AppTheme.border, lineWidth: 0.8)
-                                            )
+                                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(AppTheme.border, lineWidth: 0.8))
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -163,7 +306,7 @@ struct LibraryView: View {
             }
             .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Bibliothèque")
-            .searchable(text: $searchText, prompt: "Titre, artiste, album...")
+            .searchable(text: $searchText, prompt: "Titre, artiste, album, #tag...")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
@@ -207,6 +350,45 @@ struct LibraryView: View {
                 }
             }
         }
+    }
+
+    private func smartCard(_ title: String, count: Int, icon: String, hex: String) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(hex: hex))
+                    .frame(width: 40, height: 40)
+                Image(systemName: icon)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
+                Text("\(count) titre\(count > 1 ? "s" : "")")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .pulseCard(elevated: true, padding: 10)
+    }
+
+    private func filterChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            HapticManager.selection()
+        } label: {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(active ? AppTheme.buttonPrimaryFg : AppTheme.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(active ? AppTheme.buttonPrimaryBg : AppTheme.surfaceElevated, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func segmentPill(_ title: String, tag: Int) -> some View {

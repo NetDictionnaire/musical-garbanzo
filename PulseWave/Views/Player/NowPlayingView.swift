@@ -15,6 +15,8 @@ struct NowPlayingView: View {
     @State private var showMixPicker = false
     @State private var showThemePicker = false
     @State private var showVisualizerSheet = false
+    @State private var showLyricsSheet = false
+    @State private var showExportSheet = false
     @State private var settings = PlayerSettings.shared
     @State private var dragOffsetY: CGFloat = 0
 
@@ -83,26 +85,27 @@ struct NowPlayingView: View {
 
                     Spacer(minLength: 4)
 
-                    // Hero artwork + live audio-reactive circular visualizer (in front of background!)
-                    let visStyle = settings.visualizerStyle
+                    // Hero artwork + live audio-reactive circular visualizer (per-track or global!)
+                    let effVis = EffectiveVisualizerConfig.resolve(for: track)
+                    let visStyle = effVis.style
                     let visColor: Color = {
-                        let hex = settings.visualizerColorHex.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let hex = effVis.colorHex.trimmingCharacters(in: .whitespacesAndNewlines)
                         if hex.count >= 6 { return Color(hex: hex) }
                         return useLightInk ? .white : (theme.isDarkBackground ? AppTheme.accent : Color(hex: "#151822"))
                     }()
                     let isVideoOrGIF = track.backgroundMode == .video || track.backgroundMode == .gif
-                    let isCircleArt = settings.visualizerShape == .circle && visStyle != .off
-                    let maxVisBox = isVideoOrGIF ? min(250, screenGeo.size.width - 60) : min(320, screenGeo.size.width - 36)
+                    let isCircleArt = effVis.shape == .circle && visStyle != .off
+                    let maxVisBox = isVideoOrGIF ? min(240, screenGeo.size.width - 60) : min(306, screenGeo.size.width - 36)
                     let computedArtSize: CGFloat = {
-                        if isVideoOrGIF { return visStyle == .off ? 124 : 132 }
-                        if visStyle != .off && settings.visualizerPlacement == .around { return maxVisBox * 0.60 }
-                        return min(296, max(206, screenGeo.size.width - 72))
+                        if isVideoOrGIF { return visStyle == .off ? 116 : 126 }
+                        if visStyle != .off && effVis.placement == .around { return maxVisBox * 0.58 }
+                        return min(280, max(196, screenGeo.size.width - 78))
                     }()
                     let artRadius: CGFloat = isCircleArt ? computedArtSize / 2 : (isVideoOrGIF ? 22 : 30)
 
                     VStack(spacing: 8) {
                         ZStack {
-                            if visStyle != .off && settings.visualizerPlacement == .around {
+                            if visStyle != .off && effVis.placement == .around {
                                 CircularVisualizerView(
                                     levels: audio.spectrumLevels,
                                     bassLevel: audio.bassLevel,
@@ -110,6 +113,9 @@ struct NowPlayingView: View {
                                     color: visColor,
                                     innerRadius: computedArtSize * 0.5 + 6,
                                     maxBarLength: max(22, (maxVisBox - computedArtSize) * 0.44),
+                                    sensitivity: effVis.sensitivity,
+                                    thickness: effVis.thickness,
+                                    glow: effVis.glow,
                                     isOverlay: false
                                 )
                                 .frame(width: maxVisBox, height: maxVisBox)
@@ -126,7 +132,7 @@ struct NowPlayingView: View {
                                 .scaleEffect(audio.isPlaying ? 1.0 + CGFloat(audio.bassLevel) * 0.045 : 0.94)
                                 .animation(.spring(response: 0.25, dampingFraction: 0.72), value: audio.isPlaying)
 
-                            if visStyle != .off && settings.visualizerPlacement == .overlay {
+                            if visStyle != .off && effVis.placement == .overlay {
                                 CircularVisualizerView(
                                     levels: audio.spectrumLevels,
                                     bassLevel: audio.bassLevel,
@@ -134,6 +140,9 @@ struct NowPlayingView: View {
                                     color: visColor,
                                     innerRadius: computedArtSize * 0.34,
                                     maxBarLength: computedArtSize * 0.16,
+                                    sensitivity: effVis.sensitivity,
+                                    thickness: effVis.thickness,
+                                    glow: effVis.glow,
                                     isOverlay: true
                                 )
                                 .frame(width: computedArtSize + 20, height: computedArtSize + 20)
@@ -188,7 +197,25 @@ struct NowPlayingView: View {
                             Button {
                                 showEdit = true
                             } label: {
-                                Label("Éditer titre, couleur & fond", systemImage: "pencil")
+                                Label("Éditer, tags, recouper & fond", systemImage: "pencil")
+                            }
+
+                            Button {
+                                showLyricsSheet = true
+                            } label: {
+                                Label("Paroles / .lrc", systemImage: "quote.bubble")
+                            }
+
+                            Button {
+                                showExportSheet = true
+                            } label: {
+                                Label("Exporter avec effets (.m4a)", systemImage: "square.and.arrow.up")
+                            }
+
+                            Button {
+                                audio.saveCurrentAudioProfile(to: track)
+                            } label: {
+                                Label("Sauver ce profil audio sur le son", systemImage: "bookmark.fill")
                             }
 
                             Button {
@@ -200,7 +227,7 @@ struct NowPlayingView: View {
                             Button {
                                 showVisualizerSheet = true
                             } label: {
-                                Label("Cercle audio (\(settings.visualizerStyle.rawValue))", systemImage: "sun.max")
+                                Label("Cercle audio réactif", systemImage: "sun.max")
                             }
 
                             Divider()
@@ -237,7 +264,7 @@ struct NowPlayingView: View {
                     }
                     .padding(.horizontal, 18)
 
-                    // Signature Waveform Scrubber (exact reference left screen!)
+                    // Signature Waveform Scrubber with live A-B Loop markers!
                     WaveformScrubberView(
                         audioURL: track.audioURL,
                         trackID: track.id,
@@ -245,12 +272,72 @@ struct NowPlayingView: View {
                         duration: audio.duration,
                         playedColor: waveformPlayed,
                         unplayedColor: waveformUnplayed,
-                        textColor: secondaryInk
+                        textColor: secondaryInk,
+                        loopA: audio.loopA,
+                        loopB: audio.loopB,
+                        isLoopEnabled: audio.isABLoopEnabled
                     ) { targetSeconds in
                         audio.seek(to: targetSeconds)
                     }
                     .padding(.horizontal, 26)
-                    .padding(.top, 4)
+                    .padding(.top, 2)
+
+                    // Compact A-B Loop & Lyrics strip
+                    HStack(spacing: 8) {
+                        abChip(
+                            title: audio.loopA.map { "A \(MediaStorageManager.formatTime($0))" } ?? "A",
+                            active: audio.loopA != nil,
+                            tint: AppTheme.accent,
+                            useLightInk: useLightInk
+                        ) { audio.setLoopA() }
+
+                        abChip(
+                            title: audio.loopB.map { "B \(MediaStorageManager.formatTime($0))" } ?? "B",
+                            active: audio.loopB != nil,
+                            tint: AppTheme.warning,
+                            useLightInk: useLightInk
+                        ) { audio.setLoopB() }
+
+                        if audio.loopA != nil && audio.loopB != nil {
+                            abChip(
+                                title: audio.isABLoopEnabled ? "Boucle ON" : "Boucle OFF",
+                                active: audio.isABLoopEnabled,
+                                tint: AppTheme.accent,
+                                useLightInk: useLightInk
+                            ) { audio.toggleABLoop() }
+                        }
+
+                        if audio.loopA != nil || audio.loopB != nil {
+                            Button {
+                                audio.clearABLoop()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(secondaryInk)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Spacer()
+
+                        Button {
+                            HapticManager.tap()
+                            showLyricsSheet = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "quote.bubble")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text("Paroles")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
+                            .foregroundStyle(track.lyricsText != nil ? (useLightInk ? .white : AppTheme.accent) : secondaryInk)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(controlIconBg, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 24)
 
                     // Playback controls (shuffle, prev, big filled circle play, next, repeat)
                     HStack(spacing: 0) {
@@ -325,7 +412,22 @@ struct NowPlayingView: View {
                                 in: 0...1
                             )
                             .tint(useLightInk ? .white : AppTheme.accent)
-                            .frame(width: 84)
+                            .frame(width: 72)
+
+                            Button {
+                                if audio.isAutoDJRunning {
+                                    audio.cancelAutoDJTransition()
+                                } else {
+                                    audio.triggerAutoDJTransition()
+                                }
+                            } label: {
+                                Text(audio.isAutoDJRunning ? "\(Int(audio.autoDJProgress * 100))%" : "DJ")
+                                    .font(.system(size: 10, weight: .black))
+                                    .foregroundStyle(AppTheme.accentForeground)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 4)
+                                    .background(audio.isAutoDJRunning ? AppTheme.warning : AppTheme.accent, in: Capsule())
+                            }
                             Button {
                                 audio.toggleMixPlayPause()
                             } label: {
@@ -438,6 +540,12 @@ struct NowPlayingView: View {
             .sheet(isPresented: $showVisualizerSheet) {
                 VisualizerSettingsSheet(track: track)
             }
+            .sheet(isPresented: $showLyricsSheet) {
+                LyricsSheet(track: track)
+            }
+            .sheet(isPresented: $showExportSheet) {
+                ExportAudioSheet(track: track)
+            }
             .sheet(isPresented: $showSpeedSheet) {
                 QuickSpeedSheet()
                     .presentationDetents([.height(320)])
@@ -514,6 +622,20 @@ struct NowPlayingView: View {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .strokeBorder(borderCol, lineWidth: 0.8)
             )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func abChip(title: String, active: Bool, tint: Color, useLightInk: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 10, weight: .bold).monospacedDigit())
+                .foregroundStyle(active ? (tint.luminance < 0.52 ? .white : .black) : (useLightInk ? .white.opacity(0.8) : AppTheme.textSecondary))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(active ? tint : (useLightInk ? Color.black.opacity(0.32) : AppTheme.surfaceElevated), in: Capsule())
         }
         .buttonStyle(.plain)
     }

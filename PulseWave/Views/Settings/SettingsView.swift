@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var isTesting = false
     @State private var showThemePicker = false
     @State private var showVisualizerSheet = false
+    @State private var showStatsSheet = false
 
     var body: some View {
         NavigationStack {
@@ -131,6 +132,12 @@ struct SettingsView: View {
                 }
 
                 Section("Lecture") {
+                    Toggle("Appliquer le profil audio par morceau", isOn: $settings.autoApplyTrackProfiles)
+                        .tint(AppTheme.accent)
+
+                    Toggle("Détecter les liens copiés à l'ouverture", isOn: $settings.clipboardDetectionEnabled)
+                        .tint(AppTheme.accent)
+
                     Toggle("Mémoriser la vitesse par morceau", isOn: $settings.rememberTrackSpeed)
                         .tint(AppTheme.accent)
 
@@ -142,11 +149,29 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("Statistiques") {
+                    Button {
+                        HapticManager.tap()
+                        showStatsSheet = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "chart.bar.fill")
+                                .foregroundStyle(AppTheme.accent)
+                            Text("Statistiques d'écoute locales")
+                                .foregroundStyle(AppTheme.textPrimary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(AppTheme.textSecondary)
+                        }
+                    }
+                }
+
                 Section("À propos") {
                     HStack {
                         Text("Application")
                         Spacer()
-                        Text("PulseWave v1.2.0")
+                        Text("PulseWave v2.0.0")
                             .foregroundStyle(AppTheme.textSecondary)
                     }
                     HStack {
@@ -178,6 +203,9 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showVisualizerSheet) {
                 VisualizerSettingsSheet(track: nil)
+            }
+            .sheet(isPresented: $showStatsSheet) {
+                ListeningStatsSheet()
             }
         }
         .preferredColorScheme(theme.colorScheme)

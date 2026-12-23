@@ -11,6 +11,7 @@ struct HomeView: View {
 
     @State private var showSettings = false
     @State private var showThemePicker = false
+    @State private var showStats = false
     @State private var editingTrack: Track?
 
     private var recentlyPlayed: [Track] {
@@ -198,6 +199,13 @@ struct HomeView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         HapticManager.tap()
+                        showStats = true
+                    } label: {
+                        Image(systemName: "chart.bar.fill")
+                            .foregroundStyle(AppTheme.textPrimary)
+                    }
+                    Button {
+                        HapticManager.tap()
                         showThemePicker = true
                     } label: {
                         Image(systemName: "paintpalette.fill")
@@ -217,6 +225,9 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showThemePicker) {
                 ThemePickerSheet()
+            }
+            .sheet(isPresented: $showStats) {
+                ListeningStatsSheet()
             }
             .sheet(item: $editingTrack) { track in
                 EditTrackSheet(track: track)

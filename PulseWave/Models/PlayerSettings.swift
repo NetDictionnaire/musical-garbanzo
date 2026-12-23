@@ -83,6 +83,46 @@ final class PlayerSettings {
         didSet { defaults.set(visualizerColorHex, forKey: Keys.visualizerColor) }
     }
 
+    var visualizerSensitivity: Double {
+        didSet {
+            let clamped = max(0.4, min(2.5, visualizerSensitivity))
+            if clamped != visualizerSensitivity { visualizerSensitivity = clamped; return }
+            defaults.set(visualizerSensitivity, forKey: Keys.visualizerSensitivity)
+        }
+    }
+
+    var visualizerThickness: Double {
+        didSet {
+            let clamped = max(0.5, min(2.2, visualizerThickness))
+            if clamped != visualizerThickness { visualizerThickness = clamped; return }
+            defaults.set(visualizerThickness, forKey: Keys.visualizerThickness)
+        }
+    }
+
+    var visualizerGlow: Double {
+        didSet {
+            let clamped = max(0.0, min(1.0, visualizerGlow))
+            if clamped != visualizerGlow { visualizerGlow = clamped; return }
+            defaults.set(visualizerGlow, forKey: Keys.visualizerGlow)
+        }
+    }
+
+    var autoDJTransitionDuration: Double {
+        didSet {
+            let clamped = max(2.0, min(16.0, autoDJTransitionDuration))
+            if clamped != autoDJTransitionDuration { autoDJTransitionDuration = clamped; return }
+            defaults.set(autoDJTransitionDuration, forKey: Keys.autoDJDuration)
+        }
+    }
+
+    var clipboardDetectionEnabled: Bool {
+        didSet { defaults.set(clipboardDetectionEnabled, forKey: Keys.clipboardDetect) }
+    }
+
+    var autoApplyTrackProfiles: Bool {
+        didSet { defaults.set(autoApplyTrackProfiles, forKey: Keys.autoApplyProfiles) }
+    }
+
     var visualizerStyle: VisualizerStyle {
         get { VisualizerStyle(rawValue: visualizerStyleRaw) ?? .radialBars }
         set { visualizerStyleRaw = newValue.rawValue }
@@ -124,6 +164,12 @@ final class PlayerSettings {
         static let visualizerPlacement = "pw_visualizer_placement"
         static let visualizerShape = "pw_visualizer_shape"
         static let visualizerColor = "pw_visualizer_color"
+        static let visualizerSensitivity = "pw_visualizer_sensitivity"
+        static let visualizerThickness = "pw_visualizer_thickness"
+        static let visualizerGlow = "pw_visualizer_glow"
+        static let autoDJDuration = "pw_autodj_duration"
+        static let clipboardDetect = "pw_clipboard_detect"
+        static let autoApplyProfiles = "pw_auto_apply_profiles"
     }
 
     private init() {
@@ -148,5 +194,14 @@ final class PlayerSettings {
         self.visualizerPlacementRaw = defaults.string(forKey: Keys.visualizerPlacement) ?? VisualizerPlacement.around.rawValue
         self.visualizerShapeRaw = defaults.string(forKey: Keys.visualizerShape) ?? VisualizerArtworkShape.circle.rawValue
         self.visualizerColorHex = defaults.string(forKey: Keys.visualizerColor) ?? ""
+        let savedSens = defaults.double(forKey: Keys.visualizerSensitivity)
+        self.visualizerSensitivity = savedSens > 0 ? savedSens : 1.0
+        let savedThick = defaults.double(forKey: Keys.visualizerThickness)
+        self.visualizerThickness = savedThick > 0 ? savedThick : 1.0
+        self.visualizerGlow = defaults.object(forKey: Keys.visualizerGlow) == nil ? 0.35 : defaults.double(forKey: Keys.visualizerGlow)
+        let savedAutoDJ = defaults.double(forKey: Keys.autoDJDuration)
+        self.autoDJTransitionDuration = savedAutoDJ > 0 ? savedAutoDJ : 6.0
+        self.clipboardDetectionEnabled = defaults.object(forKey: Keys.clipboardDetect) == nil ? true : defaults.bool(forKey: Keys.clipboardDetect)
+        self.autoApplyTrackProfiles = defaults.object(forKey: Keys.autoApplyProfiles) == nil ? true : defaults.bool(forKey: Keys.autoApplyProfiles)
     }
 }

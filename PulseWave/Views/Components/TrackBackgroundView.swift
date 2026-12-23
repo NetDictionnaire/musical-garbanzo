@@ -34,6 +34,7 @@ struct TrackBackgroundView: View {
                         AnimatedGIFView(url: url)
                             .frame(width: w, height: h)
                             .clipped()
+                            .blur(radius: CGFloat(track.backgroundBlur ?? 0))
                     } else {
                         imageLayer(width: w, height: h)
                     }
@@ -42,18 +43,20 @@ struct TrackBackgroundView: View {
                         LoopingVideoBackgroundView(url: url)
                             .frame(width: w, height: h)
                             .clipped()
+                            .blur(radius: CGFloat(track.backgroundBlur ?? 0))
                     } else {
                         richColorLayer(hex: track.backgroundColorHex)
                     }
                 }
 
                 if dimmed && (track.backgroundMode == .image || track.backgroundMode == .gif || track.backgroundMode == .video) {
+                    let dim = track.backgroundDim ?? 0.45
                     LinearGradient(
                         colors: [
-                            Color.black.opacity(0.32),
-                            Color.black.opacity(0.42),
-                            Color.black.opacity(0.76),
-                            Color.black.opacity(0.90)
+                            Color.black.opacity(max(0, min(0.95, dim * 0.72))),
+                            Color.black.opacity(max(0, min(0.95, dim * 0.90))),
+                            Color.black.opacity(max(0, min(0.95, dim * 1.25))),
+                            Color.black.opacity(max(0, min(0.98, dim * 1.48)))
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -98,7 +101,8 @@ struct TrackBackgroundView: View {
                 endRadius: 420
             )
             if dimmed {
-                Color.black.opacity(base.luminance > 0.55 ? 0.12 : 0.28)
+                let dim = track.backgroundDim ?? (base.luminance > 0.55 ? 0.12 : 0.28)
+                Color.black.opacity(max(0, min(0.90, dim)))
             }
         }
     }
@@ -107,12 +111,13 @@ struct TrackBackgroundView: View {
     private func imageLayer(width: CGFloat, height: CGFloat) -> some View {
         let targetURL = track.backgroundMediaURL ?? track.artworkURL
         if let targetURL, let img = UIImage(contentsOfFile: targetURL.path) {
+            let blurVal = CGFloat(track.backgroundBlur ?? (track.backgroundMediaURL == nil ? 28 : 4))
             Image(uiImage: img)
                 .resizable()
                 .scaledToFill()
                 .frame(width: width, height: height)
                 .clipped()
-                .blur(radius: track.backgroundMediaURL == nil ? 28 : 4)
+                .blur(radius: blurVal)
                 .clipped()
         } else {
             richColorLayer(hex: track.backgroundColorHex)

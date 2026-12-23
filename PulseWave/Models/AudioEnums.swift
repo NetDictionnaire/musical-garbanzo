@@ -304,3 +304,76 @@ enum VisualizerArtworkShape: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 }
+
+enum PresetMoodTag: String, CaseIterable, Identifiable {
+    case gym = "Gym"
+    case night = "Nuit"
+    case car = "Voiture"
+    case slowed = "Slowed"
+    case chill = "Chill"
+    case hype = "Hype"
+    case focus = "Focus"
+    case party = "Soirée"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .gym: return "figure.strengthtraining.traditional"
+        case .night: return "moon.stars.fill"
+        case .car: return "car.fill"
+        case .slowed: return "hourglass"
+        case .chill: return "leaf.fill"
+        case .hype: return "flame.fill"
+        case .focus: return "headphones"
+        case .party: return "sparkles"
+        }
+    }
+
+    var hex: String {
+        switch self {
+        case .gym: return "#EF4444"
+        case .night: return "#6366F1"
+        case .car: return "#F59E0B"
+        case .slowed: return "#8B5CF6"
+        case .chill: return "#10B981"
+        case .hype: return "#F97316"
+        case .focus: return "#0EA5E9"
+        case .party: return "#EC4899"
+        }
+    }
+}
+
+struct EffectiveVisualizerConfig {
+    let style: VisualizerStyle
+    let placement: VisualizerPlacement
+    let shape: VisualizerArtworkShape
+    let colorHex: String
+    let sensitivity: Double
+    let thickness: Double
+    let glow: Double
+
+    static func resolve(for track: Track?) -> EffectiveVisualizerConfig {
+        let s = PlayerSettings.shared
+        guard let track else {
+            return EffectiveVisualizerConfig(
+                style: s.visualizerStyle,
+                placement: s.visualizerPlacement,
+                shape: s.visualizerShape,
+                colorHex: s.visualizerColorHex,
+                sensitivity: s.visualizerSensitivity,
+                thickness: s.visualizerThickness,
+                glow: s.visualizerGlow
+            )
+        }
+        return EffectiveVisualizerConfig(
+            style: track.preferredVisualizerStyleRaw.flatMap { VisualizerStyle(rawValue: $0) } ?? s.visualizerStyle,
+            placement: track.preferredVisualizerPlacementRaw.flatMap { VisualizerPlacement(rawValue: $0) } ?? s.visualizerPlacement,
+            shape: track.preferredVisualizerShapeRaw.flatMap { VisualizerArtworkShape(rawValue: $0) } ?? s.visualizerShape,
+            colorHex: track.preferredVisualizerColorHex ?? s.visualizerColorHex,
+            sensitivity: track.preferredVisualizerSensitivity ?? s.visualizerSensitivity,
+            thickness: track.preferredVisualizerThickness ?? s.visualizerThickness,
+            glow: track.preferredVisualizerGlow ?? s.visualizerGlow
+        )
+    }
+}

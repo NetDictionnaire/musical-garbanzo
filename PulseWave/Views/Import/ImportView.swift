@@ -5,9 +5,14 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct ImportView: View {
+    @Binding var autoImportURL: String?
     @Environment(\.modelContext) private var context
     @Environment(AudioEngineManager.self) private var audio
     @Query(sort: \ImportRecord.createdAt, order: .reverse) private var records: [ImportRecord]
+
+    init(autoImportURL: Binding<String?> = .constant(nil)) {
+        self._autoImportURL = autoImportURL
+    }
 
     @State private var linkText = ""
     @State private var isImporting = false
@@ -318,7 +323,16 @@ struct ImportView: View {
                 guard let item else { return }
                 Task { await handlePhotoPicker(item) }
             }
+            .onAppear { consumeAutoImportIfNeeded() }
+            .onChange(of: autoImportURL) { _, _ in consumeAutoImportIfNeeded() }
         }
+    }
+
+    private func consumeAutoImportIfNeeded() {
+        guard let pending = autoImportURL, !pending.isEmpty else { return }
+        linkText = pending
+        autoImportURL = nil
+        Task { await runLinkImport() }
     }
 
     // MARK: - Actions
