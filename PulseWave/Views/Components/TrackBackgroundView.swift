@@ -3,22 +3,26 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// Renders the per-track Spotify-style dynamic background:
-/// - `autoColor` / `customColor`: lush multi-stop dark gradient
-/// - `image`: blurred artwork / custom background photo
+/// Renders the per-track dynamic background while honoring global light/dark/custom themes:
+/// - `autoColor`: airy theme background with a delicate top glow (matches reference screenshot!)
+/// - `customColor`: lush tinted gradient using the track's chosen color
+/// - `image`: full-bleed blurred artwork / custom background photo
 /// - `gif`: smooth frame-by-frame animated GIF
 /// - `video`: muted looping AVPlayer Canvas background
 struct TrackBackgroundView: View {
     let track: Track
     var dimmed: Bool = true
+    @State private var theme = ThemeManager.shared
 
     var body: some View {
         ZStack {
-            AppTheme.background
+            theme.backgroundColor
 
             switch track.backgroundMode {
-            case .autoColor, .customColor:
-                gradientLayer(hex: track.backgroundColorHex)
+            case .autoColor:
+                subtleThemeGlow(hex: track.backgroundColorHex)
+            case .customColor:
+                richColorLayer(hex: track.backgroundColorHex)
             case .image:
                 imageLayer
             case .gif:
@@ -33,17 +37,17 @@ struct TrackBackgroundView: View {
                 if let url = track.backgroundMediaURL, FileManager.default.fileExists(atPath: url.path) {
                     LoopingVideoBackgroundView(url: url)
                 } else {
-                    gradientLayer(hex: track.backgroundColorHex)
+                    richColorLayer(hex: track.backgroundColorHex)
                 }
             }
 
-            if dimmed {
+            if dimmed && (track.backgroundMode == .image || track.backgroundMode == .gif || track.backgroundMode == .video) {
                 LinearGradient(
                     colors: [
                         Color.black.opacity(0.32),
-                        Color.black.opacity(0.45),
-                        Color.black.opacity(0.82),
-                        AppTheme.background.opacity(0.96)
+                        Color.black.opacity(0.42),
+                        Color.black.opacity(0.76),
+                        Color.black.opacity(0.90)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -53,14 +57,27 @@ struct TrackBackgroundView: View {
         .ignoresSafeArea()
     }
 
-    private func gradientLayer(hex: String) -> some View {
+    private func subtleThemeGlow(hex: String) -> some View {
+        let tint = Color(hex: hex)
+        return ZStack {
+            theme.backgroundColor
+            RadialGradient(
+                colors: [tint.opacity(theme.isDarkBackground ? 0.28 : 0.11), .clear],
+                center: .top,
+                startRadius: 20,
+                endRadius: 380
+            )
+        }
+    }
+
+    private func richColorLayer(hex: String) -> some View {
         let base = Color(hex: hex)
         return ZStack {
             LinearGradient(
                 colors: [
-                    base.opacity(0.75),
-                    base.opacity(0.32),
-                    AppTheme.background
+                    base.opacity(theme.isDarkBackground ? 0.85 : 0.72),
+                    base.opacity(theme.isDarkBackground ? 0.45 : 0.35),
+                    base.opacity(theme.isDarkBackground ? 0.92 : 0.85)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -71,6 +88,9 @@ struct TrackBackgroundView: View {
                 startRadius: 40,
                 endRadius: 420
             )
+            if dimmed {
+                Color.black.opacity(base.luminance > 0.55 ? 0.12 : 0.28)
+            }
         }
     }
 
@@ -84,7 +104,7 @@ struct TrackBackgroundView: View {
                 .blur(radius: track.backgroundMediaURL == nil ? 28 : 4)
                 .clipped()
         } else {
-            gradientLayer(hex: track.backgroundColorHex)
+            richColorLayer(hex: track.backgroundColorHex)
         }
     }
 }
@@ -131,7 +151,6 @@ struct AnimatedGIFView: UIViewRepresentable {
             return UIImage(contentsOfFile: url.path)
         }
 
-        // Cap frames to keep memory lean on iPhone
         let step = max(1, count / 45)
         var frames: [UIImage] = []
         var duration: Double = 0

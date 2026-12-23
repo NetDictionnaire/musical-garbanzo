@@ -44,7 +44,7 @@ struct EqualizerSectionView: View {
                                     Text(preset.rawValue)
                                         .font(.caption.weight(.bold))
                                 }
-                                .foregroundStyle(selected ? .black : AppTheme.textPrimary)
+                                .foregroundStyle(selected ? (tint.luminance < 0.52 ? .white : .black) : AppTheme.textPrimary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
                                 .background(selected ? tint : AppTheme.surfaceElevated, in: Capsule())
@@ -209,7 +209,7 @@ private struct EQBandSlider: View {
 
                     // Center 0 dB tick
                     Rectangle()
-                        .fill(.white.opacity(0.28))
+                        .fill(AppTheme.textSecondary.opacity(0.45))
                         .frame(width: 14, height: 1)
                         .position(x: geo.size.width / 2, y: centerY)
 
@@ -221,9 +221,12 @@ private struct EQBandSlider: View {
 
                     // Draggable thumb
                     Circle()
-                        .fill(.white)
+                        .fill(AppTheme.isDark ? Color.white : AppTheme.buttonPrimaryBg)
                         .frame(width: 16, height: 16)
-                        .shadow(color: accent.opacity(0.6), radius: 5)
+                        .overlay(
+                            Circle().strokeBorder(AppTheme.isDark ? Color.black.opacity(0.15) : Color.white, lineWidth: 1.5)
+                        )
+                        .shadow(color: accent.opacity(0.45), radius: 5)
                         .position(x: geo.size.width / 2, y: knobY)
                 }
                 .contentShape(Rectangle())

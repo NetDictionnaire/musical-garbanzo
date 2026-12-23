@@ -5,6 +5,7 @@ struct QueueSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AudioEngineManager.self) private var audio
     @Query(sort: \Track.addedAt, order: .reverse) private var allTracks: [Track]
+    @State private var theme = ThemeManager.shared
 
     @State private var showAddPicker = false
 
@@ -123,6 +124,6 @@ struct QueueSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(theme.colorScheme)
     }
 }

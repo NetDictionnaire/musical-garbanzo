@@ -54,9 +54,14 @@ enum MediaStorageManager {
         return (fileName, duration)
     }
 
-    /// Extracts high-quality stereo M4A audio (AAC 256 kbps) from a video or incompatible audio file.
-    static func extractAudioAsM4A(from videoURL: URL) async throws -> (fileName: String, duration: Double) {
-        let asset = AVURLAsset(url: videoURL)
+    /// Extracts high-quality stereo M4A audio (AAC 256 kbps) from a video or audio file,
+    /// optionally trimmed to `[startTime, endTime]`.
+    static func extractAudioAsM4A(
+        from sourceURL: URL,
+        startTime: Double? = nil,
+        endTime: Double? = nil
+    ) async throws -> (fileName: String, duration: Double) {
+        let asset = AVURLAsset(url: sourceURL)
         let fileName = "\(UUID().uuidString).m4a"
         let dest = audioURL(for: fileName)
         if fm.fileExists(atPath: dest.path) {
@@ -76,13 +81,19 @@ enum MediaStorageManager {
             throw NSError(
                 domain: "PulseWave",
                 code: -11,
-                userInfo: [NSLocalizedDescriptionKey: "Impossible d'exporter l'audio depuis cette vidéo."]
+                userInfo: [NSLocalizedDescriptionKey: "Impossible d'exporter l'audio depuis ce fichier."]
             )
         }
 
         exportSession.outputURL = dest
         exportSession.outputFileType = .m4a
         exportSession.shouldOptimizeForNetworkUse = true
+
+        if let start = startTime, let end = endTime, end > start + 0.2 {
+            let startCM = CMTime(seconds: max(0, start), preferredTimescale: 600)
+            let durationCM = CMTime(seconds: max(0.2, end - max(0, start)), preferredTimescale: 600)
+            exportSession.timeRange = CMTimeRange(start: startCM, duration: durationCM)
+        }
 
         await exportSession.export()
 
@@ -97,6 +108,52 @@ enum MediaStorageManager {
 
         let duration = probeDuration(url: dest)
         return (fileName, duration)
+    }
+
+    /// Exports a trimmed video segment as MP4 for the looping Spotify Canvas background.
+    static func exportTrimmedVideo(
+        from sourceURL: URL,
+        startTime: Double,
+        endTime: Double
+    ) async throws -> String {
+        let asset = AVURLAsset(url: sourceURL)
+        let fileName = "\(UUID().uuidString).mp4"
+        let dest = backgroundURL(for: fileName)
+        if fm.fileExists(atPath: dest.path) {
+            try? fm.removeItem(at: dest)
+        }
+
+        let preset = AVAssetExportSession.exportPresets(compatibleWith: asset).contains(AVAssetExportPreset1280x720)
+            ? AVAssetExportPreset1280x720
+            : AVAssetExportPresetHighestQuality
+
+        guard let exportSession = AVAssetExportSession(asset: asset, presetName: preset) else {
+            throw NSError(
+                domain: "PulseWave",
+                code: -13,
+                userInfo: [NSLocalizedDescriptionKey: "Impossible de découper cette vidéo."]
+            )
+        }
+
+        exportSession.outputURL = dest
+        exportSession.outputFileType = exportSession.supportedFileTypes.contains(.mp4) ? .mp4 : (exportSession.supportedFileTypes.first ?? .mov)
+        exportSession.shouldOptimizeForNetworkUse = true
+
+        let startCM = CMTime(seconds: max(0, startTime), preferredTimescale: 600)
+        let durationCM = CMTime(seconds: max(0.2, endTime - max(0, startTime)), preferredTimescale: 600)
+        exportSession.timeRange = CMTimeRange(start: startCM, duration: durationCM)
+
+        await exportSession.export()
+
+        guard exportSession.status == .completed else {
+            let reason = exportSession.error?.localizedDescription ?? "Erreur lors de la découpe vidéo."
+            throw NSError(
+                domain: "PulseWave",
+                code: -14,
+                userInfo: [NSLocalizedDescriptionKey: reason]
+            )
+        }
+        return fileName
     }
 
     static func saveCoverImage(_ image: UIImage) -> (fileName: String, dominantHex: String)? {
@@ -138,13 +195,19 @@ enum MediaStorageManager {
         return fileName
     }
 
-    /// Generates a crisp video thumbnail for cover artwork when importing from Photos/video.
-    static func generateThumbnail(from videoURL: URL) async -> UIImage? {
+    /// Generates a crisp video thumbnail at a specific timestamp.
+    static func generateThumbnail(
+        from videoURL: URL,
+        at seconds: Double = 0.5,
+        maxDimension: CGFloat = 900
+    ) async -> UIImage? {
         let asset = AVURLAsset(url: videoURL)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 900, height: 900)
-        let time = CMTime(seconds: 0.5, preferredTimescale: 600)
+        generator.maximumSize = CGSize(width: maxDimension, height: maxDimension)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.25, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.25, preferredTimescale: 600)
+        let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         return await withCheckedContinuation { continuation in
             generator.generateCGImageAsynchronously(for: time) { cgImage, _, _ in
                 if let cgImage {
@@ -154,6 +217,41 @@ enum MediaStorageManager {
                 }
             }
         }
+    }
+
+    /// Generates evenly-spaced thumbnail frames across a video for the import filmstrip trimmer.
+    static func generateFilmstripFrames(
+        from videoURL: URL,
+        duration: Double,
+        count: Int = 10
+    ) async -> [UIImage] {
+        guard duration > 0.1, count > 0 else { return [] }
+        var frames: [UIImage] = []
+        frames.reserveCapacity(count)
+        let step = duration / Double(count)
+        for i in 0..<count {
+            let t = min(max(0, duration - 0.05), Double(i) * step + step * 0.35)
+            if let img = await generateThumbnail(from: videoURL, at: t, maxDimension: 220) {
+                frames.append(img)
+            }
+        }
+        return frames
+    }
+
+    static func probeDurationAsync(url: URL) async -> Double {
+        let asset = AVURLAsset(url: url)
+        if let cm = try? await asset.load(.duration) {
+            let secs = CMTimeGetSeconds(cm)
+            if secs.isFinite && secs > 0 { return secs }
+        }
+        return probeDuration(url: url)
+    }
+
+    static func formatTimePrecise(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00.0" }
+        let mins = Int(seconds) / 60
+        let secs = seconds - Double(mins * 60)
+        return String(format: "%d:%04.1f", mins, secs)
     }
 
     static func deleteTrackFiles(_ track: Track) {

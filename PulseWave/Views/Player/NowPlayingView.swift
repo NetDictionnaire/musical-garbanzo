@@ -6,59 +6,64 @@ struct NowPlayingView: View {
     @Environment(\.modelContext) private var context
     @Environment(AudioEngineManager.self) private var audio
     @Query(sort: \Track.addedAt, order: .reverse) private var allTracks: [Track]
+    @State private var theme = ThemeManager.shared
 
-    @State private var isScrubbing = false
-    @State private var scrubValue: Double = 0
     @State private var showQueue = false
     @State private var showEdit = false
     @State private var showSpeedSheet = false
     @State private var showEQSheet = false
     @State private var showMixPicker = false
+    @State private var showThemePicker = false
 
     var body: some View {
         if let track = audio.currentTrack {
-            let accent = Color(hex: track.backgroundColorHex)
+            let hasFullMediaBG = track.backgroundMode == .video || track.backgroundMode == .gif || track.backgroundMode == .image
+            let hasCustomColorBG = track.backgroundMode == .customColor
+            let useLightInk = hasFullMediaBG || (hasCustomColorBG && Color(hex: track.backgroundColorHex).luminance < 0.52)
+
+            let primaryInk: Color = useLightInk ? .white : AppTheme.textPrimary
+            let secondaryInk: Color = useLightInk ? Color.white.opacity(0.72) : AppTheme.textSecondary
+            let titleInk: Color = theme.resolvedTitleColor(for: track, onMediaBackground: useLightInk)
+            let playBg: Color = useLightInk ? .white : AppTheme.buttonPrimaryBg
+            let playFg: Color = useLightInk ? Color(hex: "#151822") : AppTheme.buttonPrimaryFg
+            let controlIconBg: Color = useLightInk ? Color.black.opacity(0.28) : AppTheme.surfaceElevated
+            let waveformPlayed: Color = useLightInk ? .white : (theme.isDarkBackground ? AppTheme.accent : Color(hex: "#151822"))
+            let waveformUnplayed: Color = useLightInk ? Color.white.opacity(0.28) : primaryInk.opacity(0.18)
+
             ZStack {
                 TrackBackgroundView(track: track, dimmed: true)
 
-                VStack(spacing: 16) {
-                    // Top bar
+                VStack(spacing: 14) {
+                    // Top bar (exact left screen reference: ⌄  Now Playing  ♫)
                     HStack {
                         Button {
                             HapticManager.light()
                             dismiss()
                         } label: {
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(.white)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(primaryInk)
                                 .frame(width: 40, height: 40)
-                                .background(.black.opacity(0.28), in: Circle())
+                                .background(hasFullMediaBG ? controlIconBg : .clear, in: Circle())
                         }
 
                         Spacer()
 
-                        VStack(spacing: 1) {
-                            Text("LECTURE EN COURS")
-                                .font(.system(size: 10, weight: .bold))
-                                .tracking(1.1)
-                                .foregroundStyle(.white.opacity(0.75))
-                            Text(track.album)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                        }
+                        Text("Now Playing")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(primaryInk)
 
                         Spacer()
 
                         Button {
                             HapticManager.tap()
-                            showEdit = true
+                            showQueue = true
                         } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(.white)
+                            Image(systemName: "music.note.list")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(primaryInk)
                                 .frame(width: 40, height: 40)
-                                .background(.black.opacity(0.28), in: Circle())
+                                .background(hasFullMediaBG ? controlIconBg : .clear, in: Circle())
                         }
                     }
                     .padding(.horizontal, 18)
@@ -66,108 +71,145 @@ struct NowPlayingView: View {
 
                     Spacer(minLength: 4)
 
-                    // Hero artwork (cleanly fades slightly if user chose looping video/GIF background!)
+                    // Hero artwork (cleanly compacts when GIF/Video Canvas background is active!)
                     if track.backgroundMode == .video || track.backgroundMode == .gif {
                         VStack(spacing: 10) {
-                            ArtworkView(track: track, size: 120, cornerRadius: 16)
-                                .shadow(color: .black.opacity(0.55), radius: 22, x: 0, y: 12)
+                            ArtworkView(track: track, size: 128, cornerRadius: 22)
+                                .shadow(color: .black.opacity(0.45), radius: 22, x: 0, y: 12)
                             HStack(spacing: 5) {
                                 Image(systemName: track.backgroundMode.icon)
                                     .font(.caption2)
                                 Text("Fond \(track.backgroundMode.rawValue) actif")
                                     .font(.caption2.weight(.semibold))
                             }
-                            .foregroundStyle(.white.opacity(0.85))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(.black.opacity(0.4), in: Capsule())
+                            .foregroundStyle(.white.opacity(0.9))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(.black.opacity(0.42), in: Capsule())
                         }
-                        .padding(.vertical, 36)
+                        .padding(.vertical, 44)
                     } else {
-                        ArtworkView(track: track, size: min(320, UIScreen.main.bounds.width - 56), cornerRadius: 20)
-                            .shadow(color: accent.opacity(0.35), radius: 30, x: 0, y: 16)
-                            .scaleEffect(audio.isPlaying ? 1.0 : 0.93)
+                        let artSize = min(310, UIScreen.main.bounds.width - 70)
+                        ArtworkView(track: track, size: artSize, cornerRadius: 30)
+                            .shadow(
+                                color: (useLightInk ? Color.black : Color(hex: track.backgroundColorHex))
+                                    .opacity(useLightInk ? 0.38 : 0.20),
+                                radius: 26,
+                                x: 0,
+                                y: 14
+                            )
+                            .scaleEffect(audio.isPlaying ? 1.0 : 0.94)
                             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: audio.isPlaying)
                     }
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 6)
 
-                    // Title + artist + heart
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(track.title)
-                                .font(.title2.weight(.bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-
-                            Text(track.artist)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.75))
-                                .lineLimit(1)
-                        }
-
-                        Spacer()
-
+                    // Centered Title + Artist flanked by Heart (left) & Ellipsis (right)
+                    HStack(alignment: .center, spacing: 10) {
                         Button {
                             track.isFavorite.toggle()
                             try? context.save()
                             HapticManager.selection()
                         } label: {
                             Image(systemName: track.isFavorite ? "heart.fill" : "heart")
-                                .font(.system(size: 24, weight: .semibold))
-                                .foregroundStyle(track.isFavorite ? AppTheme.accent : .white.opacity(0.85))
-                                .frame(width: 44, height: 44)
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(track.isFavorite ? AppTheme.accent : secondaryInk)
+                                .frame(width: 42, height: 42)
                         }
-                    }
-                    .padding(.horizontal, 24)
 
-                    // Scrubber
-                    VStack(spacing: 6) {
-                        Slider(
-                            value: Binding(
-                                get: { isScrubbing ? scrubValue : audio.currentTime },
-                                set: { newVal in
-                                    isScrubbing = true
-                                    scrubValue = newVal
-                                }
-                            ),
-                            in: 0...max(1, audio.duration),
-                            onEditingChanged: { editing in
-                                if !editing {
-                                    audio.seek(to: scrubValue)
-                                    isScrubbing = false
-                                }
+                        VStack(spacing: 4) {
+                            Text(track.title)
+                                .font(.title2.weight(.bold))
+                                .foregroundStyle(titleInk)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+
+                            Text(track.artist)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(secondaryInk)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        Menu {
+                            Button {
+                                showEdit = true
+                            } label: {
+                                Label("Éditer titre, couleur & fond", systemImage: "pencil")
                             }
-                        )
-                        .tint(.white)
 
-                        HStack {
-                            Text(MediaStorageManager.formatTime(isScrubbing ? scrubValue : audio.currentTime))
-                            Spacer()
-                            Text("-\(MediaStorageManager.formatTime(max(0, audio.duration - (isScrubbing ? scrubValue : audio.currentTime))))")
+                            Button {
+                                showThemePicker = true
+                            } label: {
+                                Label("Thème & couleur de fond global", systemImage: "paintpalette.fill")
+                            }
+
+                            Divider()
+
+                            Button {
+                                showSpeedSheet = true
+                            } label: {
+                                Label("Vitesse (\(String(format: "%.2gx", audio.playbackSpeed)))", systemImage: "speedometer")
+                            }
+
+                            Button {
+                                showEQSheet = true
+                            } label: {
+                                Label("Equalizer & Reverb", systemImage: "slider.vertical.3")
+                            }
+
+                            Button {
+                                showMixPicker = true
+                            } label: {
+                                Label("Mixer avec un autre son", systemImage: "square.2.layers.3d")
+                            }
+
+                            Button {
+                                showQueue = true
+                            } label: {
+                                Label("File d'attente (\(audio.queue.count))", systemImage: "list.bullet")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(secondaryInk)
+                                .frame(width: 42, height: 42)
                         }
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.7))
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, 18)
 
-                    // Main playback controls
+                    // Signature Waveform Scrubber (exact reference left screen!)
+                    WaveformScrubberView(
+                        audioURL: track.audioURL,
+                        trackID: track.id,
+                        currentTime: audio.currentTime,
+                        duration: audio.duration,
+                        playedColor: waveformPlayed,
+                        unplayedColor: waveformUnplayed,
+                        textColor: secondaryInk
+                    ) { targetSeconds in
+                        audio.seek(to: targetSeconds)
+                    }
+                    .padding(.horizontal, 26)
+                    .padding(.top, 4)
+
+                    // Playback controls (shuffle, prev, big filled circle play, next, repeat)
                     HStack(spacing: 0) {
                         Button {
                             audio.toggleShuffle()
                         } label: {
                             Image(systemName: "shuffle")
-                                .font(.system(size: 19, weight: .semibold))
-                                .foregroundStyle(audio.isShuffleEnabled ? AppTheme.accent : .white.opacity(0.7))
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(audio.isShuffleEnabled ? (useLightInk ? .white : AppTheme.accent) : secondaryInk.opacity(0.75))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
 
                         Button {
                             audio.playPrevious()
                         } label: {
-                            Image(systemName: "backward.fill")
-                                .font(.system(size: 28, weight: .bold))
-                                .foregroundStyle(.white)
+                            Image(systemName: "backward.end.fill")
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(primaryInk)
                                 .frame(maxWidth: .infinity, minHeight: 54)
                         }
 
@@ -175,19 +217,19 @@ struct NowPlayingView: View {
                             audio.togglePlayPause()
                         } label: {
                             Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 30, weight: .bold))
-                                .foregroundStyle(.black)
+                                .font(.system(size: 26, weight: .bold))
+                                .foregroundStyle(playFg)
                                 .frame(width: 68, height: 68)
-                                .background(.white, in: Circle())
-                                .shadow(color: .black.opacity(0.35), radius: 12, x: 0, y: 6)
+                                .background(playBg, in: Circle())
+                                .shadow(color: .black.opacity(useLightInk ? 0.30 : 0.16), radius: 14, x: 0, y: 6)
                         }
 
                         Button {
                             audio.playNext()
                         } label: {
-                            Image(systemName: "forward.fill")
-                                .font(.system(size: 28, weight: .bold))
-                                .foregroundStyle(.white)
+                            Image(systemName: "forward.end.fill")
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(primaryInk)
                                 .frame(maxWidth: .infinity, minHeight: 54)
                         }
 
@@ -195,22 +237,23 @@ struct NowPlayingView: View {
                             audio.cycleRepeatMode()
                         } label: {
                             Image(systemName: audio.repeatMode.icon)
-                                .font(.system(size: 19, weight: .semibold))
-                                .foregroundStyle(audio.repeatMode != .off ? AppTheme.accent : .white.opacity(0.7))
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(audio.repeatMode != .off ? (useLightInk ? .white : AppTheme.accent) : secondaryInk.opacity(0.75))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 2)
 
-                    // Active Mix deck mini-banner if Deck B is loaded
+                    // Active Mix Deck B strip
                     if let mix = audio.mixTrack {
                         HStack(spacing: 10) {
                             Image(systemName: "slider.horizontal.2.square.on.square")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(AppTheme.accent)
+                                .foregroundStyle(useLightInk ? .white : AppTheme.accent)
                             Text("Mix : \(mix.title)")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(primaryInk)
                                 .lineLimit(1)
                             Slider(
                                 value: Binding(
@@ -222,63 +265,68 @@ struct NowPlayingView: View {
                                 ),
                                 in: 0...1
                             )
-                            .tint(AppTheme.accent)
-                            .frame(width: 90)
+                            .tint(useLightInk ? .white : AppTheme.accent)
+                            .frame(width: 84)
                             Button {
                                 audio.toggleMixPlayPause()
                             } label: {
                                 Image(systemName: audio.isMixPlaying ? "pause.fill" : "play.fill")
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(primaryInk)
                             }
                             Button {
                                 audio.stopAndClearMix()
                             } label: {
                                 Image(systemName: "xmark")
                                     .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.white.opacity(0.7))
+                                    .foregroundStyle(secondaryInk)
                             }
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(.black.opacity(0.45), in: Capsule())
+                        .background(controlIconBg, in: Capsule())
                         .padding(.horizontal, 20)
                     }
 
-                    // Bottom quick action bar (Speed, EQ, Mix, Queue, Edit/BG)
+                    // Minimalist quick tools row (keeps ALL PulseWave options 1 tap away!)
                     HStack(spacing: 8) {
                         quickPill(
                             title: String(format: "%.2gx", audio.playbackSpeed),
                             icon: "speedometer",
-                            active: abs(audio.playbackSpeed - 1.0) > 0.01
+                            active: abs(audio.playbackSpeed - 1.0) > 0.01,
+                            useLightInk: useLightInk
                         ) { showSpeedSheet = true }
 
                         quickPill(
                             title: "EQ",
                             icon: "slider.vertical.3",
-                            active: audio.activeEQPreset != .flat || audio.reverbMix > 0
+                            active: audio.activeEQPreset != .flat || audio.reverbMix > 0,
+                            useLightInk: useLightInk
                         ) { showEQSheet = true }
 
                         quickPill(
                             title: "Mix",
                             icon: "square.2.layers.3d",
-                            active: audio.mixTrack != nil
+                            active: audio.mixTrack != nil,
+                            useLightInk: useLightInk
                         ) { showMixPicker = true }
 
                         quickPill(
-                            title: "File",
-                            icon: "list.bullet",
-                            active: !audio.queue.isEmpty
-                        ) { showQueue = true }
+                            title: "Fond",
+                            icon: "sparkles",
+                            active: track.backgroundMode != .autoColor || track.titleColorHex != nil,
+                            useLightInk: useLightInk
+                        ) { showEdit = true }
 
                         quickPill(
-                            title: "Fond",
-                            icon: "paintpalette.fill",
-                            active: track.backgroundMode != .autoColor
-                        ) { showEdit = true }
+                            title: "Thème",
+                            icon: "paintpalette",
+                            active: false,
+                            useLightInk: useLightInk
+                        ) { showThemePicker = true }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 18)
+                    .padding(.bottom, 16)
                 }
             }
             .sheet(isPresented: $showQueue) {
@@ -287,9 +335,12 @@ struct NowPlayingView: View {
             .sheet(isPresented: $showEdit) {
                 EditTrackSheet(track: track)
             }
+            .sheet(isPresented: $showThemePicker) {
+                ThemePickerSheet()
+            }
             .sheet(isPresented: $showSpeedSheet) {
                 QuickSpeedSheet()
-                    .presentationDetents([.height(310)])
+                    .presentationDetents([.height(320)])
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showEQSheet) {
@@ -298,7 +349,7 @@ struct NowPlayingView: View {
                         EqualizerSectionView()
                             .padding(16)
                     }
-                    .background(AppTheme.background)
+                    .background(AppTheme.background.ignoresSafeArea())
                     .navigationTitle("Equalizer & Reverb")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -308,7 +359,7 @@ struct NowPlayingView: View {
                         }
                     }
                 }
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(theme.colorScheme)
             }
             .sheet(isPresented: $showMixPicker) {
                 TrackPickerSheet(
@@ -323,28 +374,31 @@ struct NowPlayingView: View {
         }
     }
 
-    private func quickPill(title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button {
+    private func quickPill(title: String, icon: String, active: Bool, useLightInk: Bool, action: @escaping () -> Void) -> some View {
+        let activeBg: Color = useLightInk ? .white : AppTheme.buttonPrimaryBg
+        let activeFg: Color = useLightInk ? Color(hex: "#151822") : AppTheme.buttonPrimaryFg
+        let idleBg: Color = useLightInk ? Color.black.opacity(0.32) : AppTheme.surfaceElevated
+        let idleFg: Color = useLightInk ? Color.white.opacity(0.88) : AppTheme.textSecondary
+        let borderCol: Color = useLightInk ? Color.white.opacity(active ? 0 : 0.16) : (active ? .clear : AppTheme.border)
+
+        return Button {
             HapticManager.tap()
             action()
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                 Text(title)
                     .font(.system(size: 10, weight: .bold))
                     .lineLimit(1)
             }
-            .foregroundStyle(active ? .black : .white.opacity(0.9))
+            .foregroundStyle(active ? activeFg : idleFg)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .background(
-                active ? AppTheme.accent : .black.opacity(0.36),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
+            .padding(.vertical, 8)
+            .background(active ? activeBg : idleBg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(.white.opacity(active ? 0 : 0.14), lineWidth: 0.8)
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(borderCol, lineWidth: 0.8)
             )
         }
         .buttonStyle(.plain)
@@ -354,6 +408,7 @@ struct NowPlayingView: View {
 private struct QuickSpeedSheet: View {
     @Environment(AudioEngineManager.self) private var audio
     @Environment(\.dismiss) private var dismiss
+    @State private var theme = ThemeManager.shared
 
     var body: some View {
         NavigationStack {
@@ -376,16 +431,16 @@ private struct QuickSpeedSheet: View {
                                     .font(.caption2)
                                     .opacity(0.8)
                             }
-                            .foregroundStyle(selected ? .black : AppTheme.textPrimary)
+                            .foregroundStyle(selected ? AppTheme.buttonPrimaryFg : AppTheme.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .background(
-                                selected ? AppTheme.accent : AppTheme.surfaceElevated,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                selected ? AppTheme.buttonPrimaryBg : AppTheme.surfaceElevated,
+                                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(selected ? AppTheme.accent : AppTheme.border, lineWidth: 1)
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(selected ? .clear : AppTheme.border, lineWidth: 1)
                             )
                         }
                         .buttonStyle(.plain)
@@ -413,7 +468,7 @@ private struct QuickSpeedSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(18)
-            .background(AppTheme.background)
+            .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Vitesse audio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -423,7 +478,7 @@ private struct QuickSpeedSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(theme.colorScheme)
     }
 }
 
@@ -433,6 +488,7 @@ struct TrackPickerSheet: View {
     let onSelect: (Track) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var theme = ThemeManager.shared
     @State private var query = ""
 
     private var filtered: [Track] {
@@ -453,7 +509,7 @@ struct TrackPickerSheet: View {
                         dismiss()
                     } label: {
                         HStack(spacing: 12) {
-                            ArtworkView(track: track, size: 46, cornerRadius: 8)
+                            ArtworkView(track: track, size: 46, cornerRadius: 10)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(track.title)
                                     .font(.subheadline.weight(.semibold))
@@ -476,7 +532,7 @@ struct TrackPickerSheet: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(AppTheme.background)
+            .background(AppTheme.background.ignoresSafeArea())
             .searchable(text: $query, prompt: "Rechercher un son...")
             .overlay {
                 if filtered.isEmpty {
@@ -492,6 +548,6 @@ struct TrackPickerSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(theme.colorScheme)
     }
 }

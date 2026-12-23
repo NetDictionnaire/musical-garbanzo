@@ -4,34 +4,54 @@ struct TrackRowView: View {
     let track: Track
     let isCurrent: Bool
     let isPlaying: Bool
+    var indexNumber: Int? = nil
     let onPlay: () -> Void
     let onEdit: () -> Void
     let onMixWith: () -> Void
     let onDelete: (() -> Void)?
 
     @Environment(AudioEngineManager.self) private var audio
+    @State private var theme = ThemeManager.shared
 
     var body: some View {
+        let titleColor = theme.resolvedTitleColor(for: track, onMediaBackground: false)
+
         HStack(spacing: 12) {
-            ZStack {
-                ArtworkView(track: track, size: 50, cornerRadius: 9)
-                if isCurrent {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(.black.opacity(0.42))
-                        .frame(width: 50, height: 50)
-                    Image(systemName: isPlaying ? "waveform" : "pause.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(AppTheme.accent)
+            if let indexNumber {
+                // Numbered tracklist style from the reference right screen
+                ZStack {
+                    if isCurrent {
+                        Image(systemName: isPlaying ? "chart.bar.fill" : "pause.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(AppTheme.textPrimary)
+                    } else {
+                        Text(String(format: "%02d", indexNumber))
+                            .font(.subheadline.monospacedDigit().weight(.medium))
+                            .foregroundStyle(AppTheme.textSecondary)
+                    }
+                }
+                .frame(width: 28, alignment: .center)
+            } else {
+                ZStack {
+                    ArtworkView(track: track, size: 50, cornerRadius: 12)
+                    if isCurrent {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.black.opacity(0.42))
+                            .frame(width: 50, height: 50)
+                        Image(systemName: isPlaying ? "waveform" : "pause.fill")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
                 }
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isCurrent ? AppTheme.accent : AppTheme.textPrimary)
+                    .font(.subheadline.weight(isCurrent ? .bold : .semibold))
+                    .foregroundStyle(isCurrent && track.titleColorHex == nil && theme.globalTitleHex.isEmpty ? AppTheme.accent : titleColor)
                     .lineLimit(1)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text(track.artist)
                         .font(.caption)
                         .foregroundStyle(AppTheme.textSecondary)
@@ -44,8 +64,8 @@ struct TrackRowView: View {
                     }
 
                     Text("· \(track.formattedDuration)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(AppTheme.textSecondary.opacity(0.8))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(AppTheme.textSecondary.opacity(0.85))
                 }
             }
 
@@ -91,7 +111,7 @@ struct TrackRowView: View {
                 Button {
                     onEdit()
                 } label: {
-                    Label("Éditer titre, image & fond", systemImage: "pencil")
+                    Label("Éditer titre, couleur & fond", systemImage: "pencil")
                 }
 
                 if let onDelete {
@@ -110,7 +130,24 @@ struct TrackRowView: View {
                     .contentShape(Rectangle())
             }
         }
-        .padding(.vertical, 6)
+        .padding(.horizontal, isCurrent ? 12 : 4)
+        .padding(.vertical, 10)
+        .background {
+            if isCurrent {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(AppTheme.card)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(AppTheme.border, lineWidth: 1)
+                    )
+                    .shadow(
+                        color: Color.black.opacity(AppTheme.isDark ? 0.3 : 0.07),
+                        radius: 10,
+                        x: 0,
+                        y: 4
+                    )
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             onPlay()

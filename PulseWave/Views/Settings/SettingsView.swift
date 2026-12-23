@@ -3,14 +3,41 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var settings = PlayerSettings.shared
+    @State private var theme = ThemeManager.shared
     @State private var cobaltToken = ""
     @State private var showToken = false
     @State private var testStatus: (isError: Bool, text: String)?
     @State private var isTesting = false
+    @State private var showThemePicker = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("Apparence & Couleurs") {
+                    Button {
+                        HapticManager.tap()
+                        showThemePicker = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "paintpalette.fill")
+                                .foregroundStyle(AppTheme.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Thème, mode & couleur de fond")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppTheme.textPrimary)
+                                Text("\(theme.appearanceMode.rawValue) · Fond \(theme.backgroundHex)")
+                                    .font(.caption2)
+                                    .foregroundStyle(AppTheme.textSecondary)
+                            }
+                            Spacer()
+                            Circle()
+                                .fill(theme.backgroundColor)
+                                .frame(width: 24, height: 24)
+                                .overlay(Circle().strokeBorder(AppTheme.border, lineWidth: 1))
+                        }
+                    }
+                }
+
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("URL de ton serveur Cobalt v10")
@@ -96,7 +123,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Application")
                         Spacer()
-                        Text("PulseWave v1.0.0")
+                        Text("PulseWave v1.1.0")
                             .foregroundStyle(AppTheme.textSecondary)
                     }
                     HStack {
@@ -108,7 +135,7 @@ struct SettingsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(AppTheme.background)
+            .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Réglages")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -123,8 +150,11 @@ struct SettingsView: View {
             .onAppear {
                 cobaltToken = KeychainHelper.getCobaltToken() ?? ""
             }
+            .sheet(isPresented: $showThemePicker) {
+                ThemePickerSheet()
+            }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(theme.colorScheme)
     }
 
     @MainActor

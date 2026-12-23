@@ -4,7 +4,7 @@ import UIKit
 struct ArtworkView: View {
     let track: Track
     var size: CGFloat = 52
-    var cornerRadius: CGFloat = 10
+    var cornerRadius: CGFloat = 12
 
     var body: some View {
         Group {
@@ -19,15 +19,15 @@ struct ArtworkView: View {
                     LinearGradient(
                         colors: [
                             Color(hex: track.backgroundColorHex),
-                            Color(hex: track.backgroundColorHex).opacity(0.45),
-                            AppTheme.surfaceElevated
+                            Color(hex: track.backgroundColorHex).opacity(0.55),
+                            Color(hex: "#151822")
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                     Image(systemName: "waveform")
                         .font(.system(size: max(14, size * 0.34), weight: .bold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(.white.opacity(0.9))
                 }
             }
         }
@@ -35,7 +35,7 @@ struct ArtworkView: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(.white.opacity(0.08), lineWidth: 0.7)
+                .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.7)
         )
     }
 }

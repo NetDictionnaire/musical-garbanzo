@@ -37,13 +37,13 @@ struct MixConsoleView: View {
                                             .font(.caption2)
                                             .opacity(0.8)
                                     }
-                                    .foregroundStyle(selected ? .black : AppTheme.textPrimary)
+                                    .foregroundStyle(selected ? AppTheme.buttonPrimaryFg : AppTheme.textPrimary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
-                                    .background(selected ? AppTheme.accent : AppTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(selected ? AppTheme.buttonPrimaryBg : AppTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12)
-                                            .strokeBorder(selected ? AppTheme.accent : AppTheme.border, lineWidth: 1)
+                                            .strokeBorder(selected ? Color.clear : AppTheme.border, lineWidth: 1)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -208,11 +208,11 @@ struct MixConsoleView: View {
                     // 10-band EQ + all presets + reverb
                     EqualizerSectionView()
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
                 .padding(.top, 8)
-                .padding(.bottom, 120)
+                .padding(.bottom, 165)
             }
-            .background(AppTheme.background)
+            .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Mix & EQ")
             .sheet(isPresented: $showMixPicker) {
                 TrackPickerSheet(
@@ -258,7 +258,7 @@ struct MixConsoleView: View {
                     Button(action: onToggle) {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(tint.luminance < 0.52 ? .white : .black)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7)
                             .background(tint, in: RoundedRectangle(cornerRadius: 8))

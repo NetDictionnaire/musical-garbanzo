@@ -16,7 +16,9 @@ struct ImportView: View {
     @State private var showFileImporter = false
     @State private var photoPickerItem: PhotosPickerItem?
     @State private var keepVideoAsCanvas = true
+    @State private var trimBeforeImport = true
     @State private var showSettings = false
+    @State private var pendingTrimItem: PendingTrimItem?
 
     private var detectedSource: ImportSource? {
         let trimmed = linkText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,14 +40,13 @@ struct ImportView: View {
                             if let src = detectedSource {
                                 Text(src.rawValue)
                                     .pulsePill(
-                                        background: Color(hex: src.accentHex).opacity(0.2),
+                                        background: Color(hex: src.accentHex).opacity(0.18),
                                         foreground: Color(hex: src.accentHex),
-                                        border: Color(hex: src.accentHex).opacity(0.5)
+                                        border: Color(hex: src.accentHex).opacity(0.45)
                                     )
                             }
                         }
 
-                        // Platform chips
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 7) {
                                 ForEach([ImportSource.tiktok, .instagram, .youtube, .youtubeShorts, .directURL]) { src in
@@ -85,10 +86,10 @@ struct ImportView: View {
                             } label: {
                                 Text("Coller")
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(.black)
+                                    .foregroundStyle(AppTheme.buttonPrimaryFg)
                                     .padding(.horizontal, 13)
                                     .padding(.vertical, 12)
-                                    .background(AppTheme.textPrimary, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(AppTheme.buttonPrimaryBg, in: RoundedRectangle(cornerRadius: 12))
                             }
                             .buttonStyle(.plain)
                         }
@@ -111,7 +112,7 @@ struct ImportView: View {
                                         .foregroundStyle(AppTheme.textSecondary)
                                 }
                                 .padding(10)
-                                .background(AppTheme.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                                .background(AppTheme.warning.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
                             }
                             .buttonStyle(.plain)
                         }
@@ -121,7 +122,7 @@ struct ImportView: View {
                         } label: {
                             HStack(spacing: 8) {
                                 if isImporting {
-                                    ProgressView().tint(.black)
+                                    ProgressView().tint(AppTheme.buttonPrimaryFg)
                                     Text(statusText.isEmpty ? "Import en cours…" : statusText)
                                 } else {
                                     Image(systemName: "arrow.down.circle.fill")
@@ -129,10 +130,10 @@ struct ImportView: View {
                                 }
                             }
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(AppTheme.buttonPrimaryFg)
                             .frame(maxWidth: .infinity)
                             .frame(height: 48)
-                            .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
+                            .background(AppTheme.buttonPrimaryBg, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .disabled(isImporting || linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -148,7 +149,7 @@ struct ImportView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 ZStack {
                                     Circle()
-                                        .fill(AppTheme.accentSecondary.opacity(0.2))
+                                        .fill(AppTheme.accentSecondary.opacity(0.18))
                                         .frame(width: 44, height: 44)
                                     Image(systemName: "folder.fill")
                                         .font(.title3.weight(.bold))
@@ -163,7 +164,7 @@ struct ImportView: View {
                                     .lineLimit(2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .pulseCard()
+                            .pulseCard(elevated: true)
                         }
                         .buttonStyle(.plain)
 
@@ -171,7 +172,7 @@ struct ImportView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 ZStack {
                                     Circle()
-                                        .fill(AppTheme.accent.opacity(0.2))
+                                        .fill(AppTheme.accent.opacity(0.18))
                                         .frame(width: 44, height: 44)
                                     Image(systemName: "photo.on.rectangle.angled")
                                         .font(.title3.weight(.bold))
@@ -180,30 +181,46 @@ struct ImportView: View {
                                 Text("Depuis Photos")
                                     .font(.headline.weight(.bold))
                                     .foregroundStyle(AppTheme.textPrimary)
-                                Text("Extrait l'audio HQ d'une vidéo de la galerie")
+                                Text("Extrait l'audio HQ & coupe la vidéo sur la trame")
                                     .font(.caption2)
                                     .foregroundStyle(AppTheme.textSecondary)
                                     .lineLimit(2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .pulseCard()
+                            .pulseCard(elevated: true)
                         }
                         .buttonStyle(.plain)
                     }
 
-                    // Keep video as looping Canvas background toggle
-                    Toggle(isOn: $keepVideoAsCanvas) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Garder la vidéo importée en fond animé")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(AppTheme.textPrimary)
-                            Text("Style Spotify Canvas sur l'écran de lecture")
-                                .font(.caption2)
-                                .foregroundStyle(AppTheme.textSecondary)
+                    // Options card (trim on timeline + looping Canvas video)
+                    VStack(spacing: 12) {
+                        Toggle(isOn: $trimBeforeImport) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Couper avant d'importer (trame vidéo/audio)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppTheme.textPrimary)
+                                Text("Choisis exactement où démarrer et arrêter le passage")
+                                    .font(.caption2)
+                                    .foregroundStyle(AppTheme.textSecondary)
+                            }
                         }
+                        .tint(AppTheme.accent)
+
+                        Divider().overlay(AppTheme.border)
+
+                        Toggle(isOn: $keepVideoAsCanvas) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Garder la vidéo importée en fond animé")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppTheme.textPrimary)
+                                Text("Style Spotify Canvas sur l'écran de lecture")
+                                    .font(.caption2)
+                                    .foregroundStyle(AppTheme.textSecondary)
+                            }
+                        }
+                        .tint(AppTheme.accent)
                     }
-                    .tint(AppTheme.accent)
-                    .pulseCard(padding: 12)
+                    .pulseCard(elevated: true, padding: 13)
 
                     // Status banner
                     if let banner = feedbackBanner {
@@ -220,7 +237,7 @@ struct ImportView: View {
                                     .foregroundStyle(AppTheme.textSecondary)
                             }
                         }
-                        .pulseCard(padding: 12)
+                        .pulseCard(elevated: true, padding: 12)
                     }
 
                     // Recent imports history
@@ -252,11 +269,11 @@ struct ImportView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
                 .padding(.top, 8)
-                .padding(.bottom, 125)
+                .padding(.bottom, 165)
             }
-            .background(AppTheme.background)
+            .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Importer")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -272,18 +289,34 @@ struct ImportView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
+            .sheet(item: $pendingTrimItem) { item in
+                MediaTrimmerSheet(
+                    item: item,
+                    keepCanvasDefault: keepVideoAsCanvas,
+                    onConfirm: { config in
+                        Task { await finalizeTrimmedImport(item: item, config: config) }
+                    },
+                    onCancel: {
+                        cleanupPendingItem(item)
+                    }
+                )
+            }
             .fileImporter(
                 isPresented: $showFileImporter,
                 allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff, .movie, .mpeg4Movie],
                 allowsMultipleSelection: true
             ) { result in
                 if case .success(let urls) = result {
-                    Task { await importFiles(urls) }
+                    if urls.count == 1, trimBeforeImport, let first = urls.first {
+                        Task { await openTrimmerForFile(first) }
+                    } else {
+                        Task { await importFiles(urls) }
+                    }
                 }
             }
             .onChange(of: photoPickerItem) { _, item in
                 guard let item else { return }
-                Task { await importFromPhotos(item) }
+                Task { await handlePhotoPicker(item) }
             }
         }
     }
@@ -330,6 +363,175 @@ struct ImportView: View {
             try? context.save()
             feedbackBanner = (true, error.localizedDescription)
             HapticManager.error()
+        }
+    }
+
+    @MainActor
+    private func openTrimmerForFile(_ url: URL) async {
+        let accessed = url.startAccessingSecurityScopedResource()
+        let ext = url.pathExtension.lowercased()
+        let isVideo = MediaStorageManager.isVideoExtension(ext)
+        let meta = await MediaStorageManager.readMetadata(from: url)
+        let fallbackTitle = url.deletingPathExtension().lastPathComponent
+
+        // Copy to a temporary file so the trimmer AVPlayer always has uninterrupted access
+        let tempDest = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(ext.isEmpty ? (isVideo ? "mp4" : "m4a") : ext)")
+        do {
+            try FileManager.default.copyItem(at: url, to: tempDest)
+            if accessed { url.stopAccessingSecurityScopedResource() }
+            pendingTrimItem = PendingTrimItem(
+                url: tempDest,
+                isVideo: isVideo,
+                source: .files,
+                defaultTitle: meta.title?.isEmpty == false ? meta.title! : fallbackTitle,
+                defaultArtist: meta.artist?.isEmpty == false ? meta.artist! : "Artiste inconnu",
+                defaultAlbum: meta.album?.isEmpty == false ? meta.album! : "Fichiers",
+                isTemporaryCopy: true,
+                securityScopedURL: nil
+            )
+        } catch {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+            feedbackBanner = (true, "Impossible d'ouvrir ce fichier : \(error.localizedDescription)")
+            HapticManager.error()
+        }
+    }
+
+    @MainActor
+    private func handlePhotoPicker(_ item: PhotosPickerItem) async {
+        isImporting = true
+        feedbackBanner = nil
+        statusText = "Chargement vidéo…"
+        defer {
+            isImporting = false
+            statusText = ""
+            photoPickerItem = nil
+        }
+
+        do {
+            guard let movie = try await item.loadTransferable(type: VideoTransferFile.self) else {
+                feedbackBanner = (true, "Impossible de lire cette vidéo depuis Photos.")
+                HapticManager.error()
+                return
+            }
+
+            let pending = PendingTrimItem(
+                url: movie.url,
+                isVideo: true,
+                source: .photos,
+                defaultTitle: "Vidéo \(Date().formatted(.dateTime.day().month(.abbreviated).hour().minute()))",
+                defaultArtist: "Import Photos",
+                defaultAlbum: "Photos",
+                isTemporaryCopy: true,
+                securityScopedURL: nil
+            )
+
+            if trimBeforeImport {
+                pendingTrimItem = pending
+            } else {
+                let d = await MediaStorageManager.probeDurationAsync(url: movie.url)
+                await finalizeTrimmedImport(
+                    item: pending,
+                    config: TrimImportConfig(
+                        title: pending.defaultTitle,
+                        artist: pending.defaultArtist,
+                        album: pending.defaultAlbum,
+                        startTime: 0,
+                        endTime: max(0.5, d),
+                        isTrimmed: false,
+                        keepVideoAsCanvas: keepVideoAsCanvas
+                    )
+                )
+            }
+        } catch {
+            context.insert(ImportRecord(title: "Vidéo Photos", source: .photos, success: false, message: error.localizedDescription))
+            try? context.save()
+            feedbackBanner = (true, error.localizedDescription)
+            HapticManager.error()
+        }
+    }
+
+    @MainActor
+    private func finalizeTrimmedImport(item: PendingTrimItem, config: TrimImportConfig) async {
+        isImporting = true
+        feedbackBanner = nil
+        statusText = config.isTrimmed ? "Découpe & extraction…" : (item.isVideo ? "Extraction audio HQ…" : "Import…")
+        defer {
+            isImporting = false
+            statusText = ""
+            cleanupPendingItem(item)
+        }
+
+        do {
+            let savedAudio: (fileName: String, duration: Double)
+            if item.isVideo || config.isTrimmed {
+                savedAudio = try await MediaStorageManager.extractAudioAsM4A(
+                    from: item.url,
+                    startTime: config.isTrimmed ? config.startTime : nil,
+                    endTime: config.isTrimmed ? config.endTime : nil
+                )
+            } else {
+                savedAudio = try MediaStorageManager.saveAudioFile(from: item.url)
+            }
+
+            let meta = await MediaStorageManager.readMetadata(from: item.url)
+            var artworkFile: String?
+            var dominantHex = "#1DB954"
+            if let artData = meta.artworkData, let savedArt = MediaStorageManager.saveCoverData(artData) {
+                artworkFile = savedArt.fileName
+                dominantHex = savedArt.dominantHex
+            } else if item.isVideo,
+                      let thumb = await MediaStorageManager.generateThumbnail(from: item.url, at: config.startTime + 0.2),
+                      let savedArt = MediaStorageManager.saveCoverImage(thumb) {
+                artworkFile = savedArt.fileName
+                dominantHex = savedArt.dominantHex
+            }
+
+            var bgVideoFile: String?
+            var bgMode: BackgroundMode = .autoColor
+            if item.isVideo && config.keepVideoAsCanvas {
+                statusText = config.isTrimmed ? "Création du fond vidéo coupé…" : "Enregistrement du fond vidéo…"
+                if config.isTrimmed {
+                    bgVideoFile = try? await MediaStorageManager.exportTrimmedVideo(
+                        from: item.url,
+                        startTime: config.startTime,
+                        endTime: config.endTime
+                    )
+                } else {
+                    bgVideoFile = try? MediaStorageManager.saveBackgroundFile(from: item.url, fileExtension: item.url.pathExtension)
+                }
+                bgMode = bgVideoFile != nil ? .video : .autoColor
+            }
+
+            let track = Track(
+                title: config.title,
+                artist: config.artist,
+                album: config.album,
+                audioFileName: savedAudio.fileName,
+                durationSeconds: savedAudio.duration,
+                artworkFileName: artworkFile,
+                backgroundMediaFileName: bgVideoFile,
+                backgroundMode: bgMode,
+                backgroundColorHex: dominantHex,
+                source: item.source
+            )
+            context.insert(track)
+            let note = config.isTrimmed ? "Coupé & importé (\(track.formattedDuration))" : "Importé (\(track.formattedDuration))"
+            context.insert(ImportRecord(title: track.title, source: item.source, success: true, message: note))
+            try? context.save()
+            feedbackBanner = (false, config.isTrimmed ? "« \(track.title) » coupé et importé !" : "« \(track.title) » importé !")
+            HapticManager.success()
+            audio.play(track)
+        } catch {
+            context.insert(ImportRecord(title: config.title, source: item.source, success: false, message: error.localizedDescription))
+            try? context.save()
+            feedbackBanner = (true, error.localizedDescription)
+            HapticManager.error()
+        }
+    }
+
+    private func cleanupPendingItem(_ item: PendingTrimItem) {
+        if item.isTemporaryCopy {
+            try? FileManager.default.removeItem(at: item.url)
         }
     }
 
@@ -401,69 +603,6 @@ struct ImportView: View {
             if let lastTrack { audio.play(lastTrack) }
         } else {
             feedbackBanner = (true, "Aucun fichier n'a pu être importé.")
-            HapticManager.error()
-        }
-    }
-
-    @MainActor
-    private func importFromPhotos(_ item: PhotosPickerItem) async {
-        isImporting = true
-        feedbackBanner = nil
-        statusText = "Chargement vidéo…"
-        defer {
-            isImporting = false
-            statusText = ""
-            photoPickerItem = nil
-        }
-
-        do {
-            guard let movie = try await item.loadTransferable(type: VideoTransferFile.self) else {
-                feedbackBanner = (true, "Impossible de lire cette vidéo depuis Photos.")
-                HapticManager.error()
-                return
-            }
-            defer { try? FileManager.default.removeItem(at: movie.url) }
-
-            statusText = "Extraction audio AAC HQ…"
-            let saved = try await MediaStorageManager.extractAudioAsM4A(from: movie.url)
-
-            var artworkFile: String?
-            var dominantHex = "#1DB954"
-            if let thumb = await MediaStorageManager.generateThumbnail(from: movie.url),
-               let savedArt = MediaStorageManager.saveCoverImage(thumb) {
-                artworkFile = savedArt.fileName
-                dominantHex = savedArt.dominantHex
-            }
-
-            var bgVideoFile: String?
-            var bgMode: BackgroundMode = .autoColor
-            if keepVideoAsCanvas {
-                bgVideoFile = try? MediaStorageManager.saveBackgroundFile(from: movie.url, fileExtension: movie.url.pathExtension)
-                bgMode = bgVideoFile != nil ? .video : .autoColor
-            }
-
-            let track = Track(
-                title: "Vidéo \(Date().formatted(.dateTime.day().month(.abbreviated).hour().minute()))",
-                artist: "Import Photos",
-                album: "Photos",
-                audioFileName: saved.fileName,
-                durationSeconds: saved.duration,
-                artworkFileName: artworkFile,
-                backgroundMediaFileName: bgVideoFile,
-                backgroundMode: bgMode,
-                backgroundColorHex: dominantHex,
-                source: .photos
-            )
-            context.insert(track)
-            context.insert(ImportRecord(title: track.title, source: .photos, success: true, message: "Audio extrait (\(track.formattedDuration))"))
-            try? context.save()
-            feedbackBanner = (false, "Audio extrait de la vidéo avec succès !")
-            HapticManager.success()
-            audio.play(track)
-        } catch {
-            context.insert(ImportRecord(title: "Vidéo Photos", source: .photos, success: false, message: error.localizedDescription))
-            try? context.save()
-            feedbackBanner = (true, error.localizedDescription)
             HapticManager.error()
         }
     }

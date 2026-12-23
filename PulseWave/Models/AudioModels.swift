@@ -17,6 +17,8 @@ final class Track {
     var backgroundModeRaw: String
     /// User-chosen hex color or auto-extracted dominant artwork color
     var backgroundColorHex: String
+    /// Optional custom title text color (nil = theme default)
+    var titleColorHex: String?
     var sourceRaw: String
     var sourceURL: String?
     var isFavorite: Bool
@@ -39,6 +41,7 @@ final class Track {
         backgroundMediaFileName: String? = nil,
         backgroundMode: BackgroundMode = .autoColor,
         backgroundColorHex: String = "#1DB954",
+        titleColorHex: String? = nil,
         source: ImportSource = .files,
         sourceURL: String? = nil,
         isFavorite: Bool = false,
@@ -58,6 +61,7 @@ final class Track {
         self.backgroundMediaFileName = backgroundMediaFileName
         self.backgroundModeRaw = backgroundMode.rawValue
         self.backgroundColorHex = backgroundColorHex
+        self.titleColorHex = titleColorHex
         self.sourceRaw = source.rawValue
         self.sourceURL = sourceURL
         self.isFavorite = isFavorite
