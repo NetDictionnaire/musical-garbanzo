@@ -377,3 +377,74 @@ struct EffectiveVisualizerConfig {
         )
     }
 }
+
+enum LyricsFontStyle: String, Codable, CaseIterable, Identifiable {
+    case modern = "Moderne"
+    case rounded = "Arrondi"
+    case serif = "Éditorial"
+    case mono = "Machine"
+    case avenir = "Géométrique"
+    case georgia = "Cinéma"
+
+    var id: String { rawValue }
+
+    func swiftUIFont(size: CGFloat, isActive: Bool) -> Font {
+        let weight: Font.Weight = isActive ? .heavy : .semibold
+        switch self {
+        case .modern:
+            return .system(size: size, weight: weight, design: .default)
+        case .rounded:
+            return .system(size: size, weight: weight, design: .rounded)
+        case .serif:
+            return .system(size: size, weight: weight, design: .serif)
+        case .mono:
+            return .system(size: max(14, size - 2), weight: weight, design: .monospaced)
+        case .avenir:
+            return .custom(isActive ? "AvenirNext-Heavy" : "AvenirNext-DemiBold", size: size)
+        case .georgia:
+            return .custom(isActive ? "Georgia-Bold" : "Georgia", size: size)
+        }
+    }
+}
+
+enum LyricsBackgroundStyle: String, Codable, CaseIterable, Identifiable {
+    case karaokePulse = "Karaoké pulsant"
+    case trackColor = "Couleur du son"
+    case oledBlack = "Noir OLED"
+    case appTheme = "Thème de l'app"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .karaokePulse: return "sparkles"
+        case .trackColor: return "paintpalette.fill"
+        case .oledBlack: return "moon.fill"
+        case .appTheme: return "circle.lefthalf.filled"
+        }
+    }
+
+    var prefersLightInk: Bool {
+        switch self {
+        case .karaokePulse, .oledBlack: return true
+        case .trackColor, .appTheme: return false // dynamically computed
+        }
+    }
+}
+
+struct EffectiveLyricsStyle {
+    let font: LyricsFontStyle
+    let scale: Double
+    let background: LyricsBackgroundStyle
+    let centered: Bool
+
+    static func resolve(for track: Track) -> EffectiveLyricsStyle {
+        let s = PlayerSettings.shared
+        return EffectiveLyricsStyle(
+            font: track.lyricsFontStyleRaw.flatMap { LyricsFontStyle(rawValue: $0) } ?? s.lyricsFontStyle,
+            scale: track.lyricsFontScale ?? s.lyricsFontScale,
+            background: track.lyricsBackgroundRaw.flatMap { LyricsBackgroundStyle(rawValue: $0) } ?? s.lyricsBackgroundStyle,
+            centered: track.lyricsCentered ?? s.lyricsCentered
+        )
+    }
+}

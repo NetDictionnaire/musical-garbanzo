@@ -171,7 +171,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Application")
                         Spacer()
-                        Text("PulseWave v2.1.0")
+                        Text("PulseWave v2.2.0")
                             .foregroundStyle(AppTheme.textSecondary)
                     }
                     HStack {

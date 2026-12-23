@@ -23,6 +23,13 @@ final class Track {
     var tagsCSV: String?
     /// Free-text or timestamped `.lrc` lyrics
     var lyricsText: String?
+    /// Per-track sync offset in seconds (useful for trimmed tracks or edits)
+    var lyricsOffsetSeconds: Double?
+    /// Optional per-track lyrics typography & background overrides
+    var lyricsFontStyleRaw: String?
+    var lyricsFontScale: Double?
+    var lyricsBackgroundRaw: String?
+    var lyricsCentered: Bool?
     /// Custom background blur radius (`0...30`, nil = auto)
     var backgroundBlur: Double?
     /// Custom background dim opacity (`0...0.85`, nil = auto)
@@ -167,6 +174,10 @@ final class Track {
 
     var hasCustomBackgroundCrop: Bool {
         (backgroundScale ?? 1.0) > 1.01 || abs(backgroundOffsetX ?? 0) > 0.005 || abs(backgroundOffsetY ?? 0) > 0.005
+    }
+
+    var hasCustomLyricsStyle: Bool {
+        lyricsFontStyleRaw != nil || lyricsFontScale != nil || lyricsBackgroundRaw != nil || lyricsCentered != nil
     }
 
     var listenSeconds: Double {

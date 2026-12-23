@@ -150,6 +150,37 @@ final class PlayerSettings {
         didSet { defaults.set(karaokePulseEnabled, forKey: Keys.karaokePulse) }
     }
 
+    // Global Lyrics typography & background preferences
+    var lyricsFontStyleRaw: String {
+        didSet { defaults.set(lyricsFontStyleRaw, forKey: Keys.lyricsFontStyle) }
+    }
+
+    var lyricsFontScale: Double {
+        didSet {
+            let clamped = max(0.8, min(1.45, lyricsFontScale))
+            if clamped != lyricsFontScale { lyricsFontScale = clamped; return }
+            defaults.set(lyricsFontScale, forKey: Keys.lyricsFontScale)
+        }
+    }
+
+    var lyricsBackgroundRaw: String {
+        didSet { defaults.set(lyricsBackgroundRaw, forKey: Keys.lyricsBackground) }
+    }
+
+    var lyricsCentered: Bool {
+        didSet { defaults.set(lyricsCentered, forKey: Keys.lyricsCentered) }
+    }
+
+    var lyricsFontStyle: LyricsFontStyle {
+        get { LyricsFontStyle(rawValue: lyricsFontStyleRaw) ?? .modern }
+        set { lyricsFontStyleRaw = newValue.rawValue }
+    }
+
+    var lyricsBackgroundStyle: LyricsBackgroundStyle {
+        get { LyricsBackgroundStyle(rawValue: lyricsBackgroundRaw) ?? (karaokePulseEnabled ? .karaokePulse : .appTheme) }
+        set { lyricsBackgroundRaw = newValue.rawValue }
+    }
+
     var visualizerStyle: VisualizerStyle {
         get { VisualizerStyle(rawValue: visualizerStyleRaw) ?? .radialBars }
         set { visualizerStyleRaw = newValue.rawValue }
@@ -201,6 +232,10 @@ final class PlayerSettings {
         static let audio8DSpeed = "pw_8d_speed"
         static let audio8DWidth = "pw_8d_width"
         static let karaokePulse = "pw_karaoke_pulse"
+        static let lyricsFontStyle = "pw_lyrics_font_style"
+        static let lyricsFontScale = "pw_lyrics_font_scale"
+        static let lyricsBackground = "pw_lyrics_background"
+        static let lyricsCentered = "pw_lyrics_centered"
     }
 
     private init() {
@@ -240,5 +275,10 @@ final class PlayerSettings {
         let saved8DWidth = defaults.double(forKey: Keys.audio8DWidth)
         self.audio8DWidth = saved8DWidth > 0 ? saved8DWidth : 0.92
         self.karaokePulseEnabled = defaults.object(forKey: Keys.karaokePulse) == nil ? true : defaults.bool(forKey: Keys.karaokePulse)
+        self.lyricsFontStyleRaw = defaults.string(forKey: Keys.lyricsFontStyle) ?? LyricsFontStyle.modern.rawValue
+        let savedLyricsScale = defaults.double(forKey: Keys.lyricsFontScale)
+        self.lyricsFontScale = savedLyricsScale > 0 ? savedLyricsScale : 1.0
+        self.lyricsBackgroundRaw = defaults.string(forKey: Keys.lyricsBackground) ?? LyricsBackgroundStyle.karaokePulse.rawValue
+        self.lyricsCentered = defaults.bool(forKey: Keys.lyricsCentered)
     }
 }
