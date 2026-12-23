@@ -210,7 +210,7 @@ struct MixConsoleView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
-                .padding(.bottom, 165)
+                .padding(.bottom, 28)
             }
             .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Mix & EQ")

@@ -10,6 +10,7 @@ struct LibraryView: View {
     @State private var searchText = ""
     @State private var selectedSegment = 0 // 0: Titres, 1: Playlists, 2: Favoris
     @State private var editingTrack: Track?
+    @State private var editingPlaylist: Playlist?
     @State private var showCreatePlaylist = false
     @State private var showThemePicker = false
     @State private var newPlaylistName = ""
@@ -49,14 +50,7 @@ struct LibraryView: View {
                                         PlaylistDetailView(playlist: playlist)
                                     } label: {
                                         HStack(spacing: 14) {
-                                            ZStack {
-                                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                    .fill(Color(hex: playlist.accentHex).opacity(0.9))
-                                                    .frame(width: 56, height: 56)
-                                                Image(systemName: "music.note.list")
-                                                    .font(.title3.weight(.bold))
-                                                    .foregroundStyle(.white)
-                                            }
+                                            PlaylistCoverView(playlist: playlist, size: 56, cornerRadius: 16)
                                             VStack(alignment: .leading, spacing: 3) {
                                                 Text(playlist.name)
                                                     .font(.subheadline.weight(.bold))
@@ -74,7 +68,15 @@ struct LibraryView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .contextMenu {
+                                        Button {
+                                            editingPlaylist = playlist
+                                        } label: {
+                                            Label("Éditer nom, image & couleur", systemImage: "pencil")
+                                        }
                                         Button(role: .destructive) {
+                                            if let cover = playlist.coverURL {
+                                                try? FileManager.default.removeItem(at: cover)
+                                            }
                                             context.delete(playlist)
                                             try? context.save()
                                             HapticManager.warning()
@@ -85,7 +87,7 @@ struct LibraryView: View {
                                 }
                             }
                             .padding(.horizontal, 18)
-                            .padding(.bottom, 165)
+                            .padding(.bottom, 28)
                         }
                     }
                 } else {
@@ -155,7 +157,7 @@ struct LibraryView: View {
                             }
                         }
                         .padding(.horizontal, 18)
-                        .padding(.bottom, 165)
+                        .padding(.bottom, 28)
                     }
                 }
             }
@@ -188,6 +190,9 @@ struct LibraryView: View {
             }
             .sheet(item: $editingTrack) { track in
                 EditTrackSheet(track: track)
+            }
+            .sheet(item: $editingPlaylist) { playlist in
+                EditPlaylistSheet(playlist: playlist)
             }
             .alert("Nouvelle playlist", isPresented: $showCreatePlaylist) {
                 TextField("Nom de la playlist", text: $newPlaylistName)

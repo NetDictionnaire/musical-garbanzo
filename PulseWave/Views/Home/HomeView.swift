@@ -126,19 +126,8 @@ struct HomeView: View {
                                                 PlaylistDetailView(playlist: playlist)
                                             } label: {
                                                 VStack(alignment: .leading, spacing: 7) {
-                                                    ZStack {
-                                                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                                            .fill(LinearGradient(
-                                                                colors: [Color(hex: playlist.accentHex), Color(hex: playlist.accentHex).opacity(0.45)],
-                                                                startPoint: .topLeading,
-                                                                endPoint: .bottomTrailing
-                                                            ))
-                                                            .frame(width: 132, height: 132)
-                                                            .shadow(color: Color(hex: playlist.accentHex).opacity(0.24), radius: 10, x: 0, y: 6)
-                                                        Image(systemName: "music.note.list")
-                                                            .font(.largeTitle.weight(.bold))
-                                                            .foregroundStyle(.white.opacity(0.92))
-                                                    }
+                                                    PlaylistCoverView(playlist: playlist, size: 132, cornerRadius: 20)
+                                                        .shadow(color: Color(hex: playlist.accentHex).opacity(0.24), radius: 10, x: 0, y: 6)
                                                     Text(playlist.name)
                                                         .font(.subheadline.weight(.bold))
                                                         .foregroundStyle(AppTheme.textPrimary)
@@ -201,7 +190,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
-                .padding(.bottom, 165)
+                .padding(.bottom, 28)
             }
             .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("PulseWave")

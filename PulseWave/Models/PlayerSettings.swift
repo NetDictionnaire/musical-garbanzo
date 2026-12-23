@@ -65,6 +65,39 @@ final class PlayerSettings {
         didSet { defaults.set(rememberTrackSpeed, forKey: Keys.rememberTrackSpeed) }
     }
 
+    // Reactive Circular Visualizer preferences
+    var visualizerStyleRaw: String {
+        didSet { defaults.set(visualizerStyleRaw, forKey: Keys.visualizerStyle) }
+    }
+
+    var visualizerPlacementRaw: String {
+        didSet { defaults.set(visualizerPlacementRaw, forKey: Keys.visualizerPlacement) }
+    }
+
+    var visualizerShapeRaw: String {
+        didSet { defaults.set(visualizerShapeRaw, forKey: Keys.visualizerShape) }
+    }
+
+    /// Empty string = Auto (follows contrast / track accent)
+    var visualizerColorHex: String {
+        didSet { defaults.set(visualizerColorHex, forKey: Keys.visualizerColor) }
+    }
+
+    var visualizerStyle: VisualizerStyle {
+        get { VisualizerStyle(rawValue: visualizerStyleRaw) ?? .radialBars }
+        set { visualizerStyleRaw = newValue.rawValue }
+    }
+
+    var visualizerPlacement: VisualizerPlacement {
+        get { VisualizerPlacement(rawValue: visualizerPlacementRaw) ?? .around }
+        set { visualizerPlacementRaw = newValue.rawValue }
+    }
+
+    var visualizerShape: VisualizerArtworkShape {
+        get { VisualizerArtworkShape(rawValue: visualizerShapeRaw) ?? .circle }
+        set { visualizerShapeRaw = newValue.rawValue }
+    }
+
     var selectedEQPreset: EQPresetType {
         get { EQPresetType(rawValue: selectedEQPresetRaw) ?? .flat }
         set { selectedEQPresetRaw = newValue.rawValue }
@@ -87,6 +120,10 @@ final class PlayerSettings {
         static let importFormat = "pw_import_format"
         static let importBitrate = "pw_import_bitrate"
         static let rememberTrackSpeed = "pw_remember_track_speed"
+        static let visualizerStyle = "pw_visualizer_style"
+        static let visualizerPlacement = "pw_visualizer_placement"
+        static let visualizerShape = "pw_visualizer_shape"
+        static let visualizerColor = "pw_visualizer_color"
     }
 
     private init() {
@@ -107,5 +144,9 @@ final class PlayerSettings {
         self.importAudioFormatRaw = defaults.string(forKey: Keys.importFormat) ?? AudioExportFormat.mp3.rawValue
         self.importAudioBitrate = defaults.string(forKey: Keys.importBitrate) ?? "320"
         self.rememberTrackSpeed = defaults.bool(forKey: Keys.rememberTrackSpeed)
+        self.visualizerStyleRaw = defaults.string(forKey: Keys.visualizerStyle) ?? VisualizerStyle.radialBars.rawValue
+        self.visualizerPlacementRaw = defaults.string(forKey: Keys.visualizerPlacement) ?? VisualizerPlacement.around.rawValue
+        self.visualizerShapeRaw = defaults.string(forKey: Keys.visualizerShape) ?? VisualizerArtworkShape.circle.rawValue
+        self.visualizerColorHex = defaults.string(forKey: Keys.visualizerColor) ?? ""
     }
 }

@@ -250,3 +250,57 @@ enum AudioExportFormat: String, CaseIterable, Identifiable {
         }
     }
 }
+
+enum VisualizerStyle: String, Codable, CaseIterable, Identifiable {
+    case off = "Désactivé"
+    case radialBars = "Lignes"
+    case mirroredBars = "Miroir"
+    case continuousWave = "Continue"
+    case dualRing = "Double anneau"
+    case dottedOrbit = "Points"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .off: return "circle.dashed"
+        case .radialBars: return "sun.max"
+        case .mirroredBars: return "waveform.circle"
+        case .continuousWave: return "circle.hexagonpath"
+        case .dualRing: return "target"
+        case .dottedOrbit: return "ellipsis.circle"
+        }
+    }
+
+    var descriptionFR: String {
+        switch self {
+        case .off: return "Aucun cercle réactif."
+        case .radialBars: return "Barres séparées rayonnantes autour du rond."
+        case .mirroredBars: return "Barres symétriques dedans et dehors."
+        case .continuousWave: return "Onde continue fluide et organique."
+        case .dualRing: return "Anneau lumineux + traits séparés."
+        case .dottedOrbit: return "Perles lumineuses réactives en orbite."
+        }
+    }
+}
+
+enum VisualizerPlacement: String, Codable, CaseIterable, Identifiable {
+    case around = "Autour"
+    case overlay = "Sur l'image"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .around: return "circle.circle"
+        case .overlay: return "square.stack.3d.up"
+        }
+    }
+}
+
+enum VisualizerArtworkShape: String, Codable, CaseIterable, Identifiable {
+    case circle = "Rond"
+    case roundedSquare = "Arrondi"
+
+    var id: String { rawValue }
+}

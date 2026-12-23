@@ -131,6 +131,10 @@ final class Playlist {
         self.updatedAt = updatedAt
     }
 
+    var coverURL: URL? {
+        coverFileName.map { MediaStorageManager.coverURL(for: $0) }
+    }
+
     func orderedTracks(from allTracks: [Track]) -> [Track] {
         let lookup = Dictionary(uniqueKeysWithValues: allTracks.map { ($0.id.uuidString, $0) })
         return trackIds.compactMap { lookup[$0] }

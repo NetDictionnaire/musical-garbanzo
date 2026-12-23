@@ -39,6 +39,10 @@ final class AudioEngineManager {
     /// `0.0` = 100% Deck A, `0.5` = 50/50 blend, `1.0` = 100% Deck B
     var crossfader: Double = 0.0
 
+    // Live audio-reactive circular visualizer spectrum (64 normalized bins 0...1)
+    var spectrumLevels: [Float] = Array(repeating: 0, count: 64)
+    var bassLevel: Float = 0
+
     var errorMessage: String?
 
     var progress: Double {
@@ -68,6 +72,8 @@ final class AudioEngineManager {
     private var scheduleTokenA: Int = 0
     private var scheduleTokenB: Int = 0
     private var isEngineConfigured = false
+    private var isMeterTapInstalled = false
+    private let meterThrottle = MeterThrottle()
     private var progressTask: Task<Void, Never>?
     private var isAutoCrossfading = false
     private var modelContextRef: ModelContext?
@@ -144,12 +150,181 @@ final class AudioEngineManager {
 
     private func startEngineIfNeeded() {
         configureAudioSession()
+        installSpectrumTapIfNeeded()
         guard !engine.isRunning else { return }
         do {
             try engine.start()
         } catch {
             errorMessage = "Erreur moteur audio : \(error.localizedDescription)"
         }
+    }
+
+    private func installSpectrumTapIfNeeded() {
+        guard !isMeterTapInstalled else { return }
+        let mixer = engine.mainMixerNode
+        let format = mixer.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { return }
+        isMeterTapInstalled = true
+        let throttle = meterThrottle
+        mixer.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            guard throttle.shouldEmit(minInterval: 0.033) else { return }
+            let result = AudioEngineManager.computeSpectrum(buffer: buffer, outputCount: 64)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.applySpectrumFrame(bands: result.bands, bass: result.bass)
+            }
+        }
+    }
+
+    private func applySpectrumFrame(bands: [Float], bass: Float) {
+        guard isPlaying || isMixPlaying else {
+            decaySpectrumToZero()
+            return
+        }
+        guard bands.count == 64 else { return }
+        // Fast attack, smooth exponential decay for silky visualizer motion
+        var updated = spectrumLevels
+        if updated.count != 64 { updated = Array(repeating: 0, count: 64) }
+        for i in 0..<64 {
+            let target = bands[i]
+            let prev = updated[i]
+            updated[i] = target > prev ? prev * 0.28 + target * 0.72 : prev * 0.78 + target * 0.22
+        }
+        spectrumLevels = updated
+        bassLevel = bass > bassLevel ? bassLevel * 0.35 + bass * 0.65 : bassLevel * 0.80 + bass * 0.20
+    }
+
+    private func decaySpectrumToZero() {
+        if bassLevel > 0.005 {
+            bassLevel *= 0.75
+        } else {
+            bassLevel = 0
+        }
+        var anyNonZero = false
+        var updated = spectrumLevels
+        for i in 0..<updated.count {
+            updated[i] *= 0.78
+            if updated[i] < 0.005 {
+                updated[i] = 0
+            } else {
+                anyNonZero = true
+            }
+        }
+        if anyNonZero || spectrumLevels.contains(where: { $0 > 0 }) {
+            spectrumLevels = updated
+        }
+    }
+
+    private final class MeterThrottle: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lastTime: Double = 0
+
+        func shouldEmit(minInterval: Double) -> Bool {
+            let now = CFAbsoluteTimeGetCurrent()
+            lock.lock()
+            defer { lock.unlock() }
+            if now - lastTime >= minInterval {
+                lastTime = now
+                return true
+            }
+            return false
+        }
+    }
+
+    /// Safe pure-Swift 256-point radix-2 FFT producing 64 symmetrical normalized bars + bass energy.
+    nonisolated private static func computeSpectrum(buffer: AVAudioPCMBuffer, outputCount: Int) -> (bands: [Float], bass: Float) {
+        let frameLength = Int(buffer.frameLength)
+        guard frameLength >= 64, let channels = buffer.floatChannelData else {
+            return (Array(repeating: 0, count: outputCount), 0)
+        }
+        let ch0 = channels[0]
+        let n = 256
+        var real = [Float](repeating: 0, count: n)
+        var imag = [Float](repeating: 0, count: n)
+        let strideStep = max(1, frameLength / n)
+        let twoPi = Float(2.0 * Double.pi)
+
+        for i in 0..<n {
+            let idx = min(frameLength - 1, i * strideStep)
+            let hann = 0.5 * (1.0 - cos(twoPi * Float(i) / Float(n - 1)))
+            real[i] = ch0[idx] * hann
+        }
+
+        // Bit-reversal permutation
+        var j = 0
+        for i in 1..<n {
+            var bit = n >> 1
+            while j & bit != 0 {
+                j ^= bit
+                bit >>= 1
+            }
+            j ^= bit
+            if i < j {
+                real.swapAt(i, j)
+                imag.swapAt(i, j)
+            }
+        }
+
+        // Iterative Cooley-Tukey FFT
+        var len = 2
+        while len <= n {
+            let ang = -twoPi / Float(len)
+            let wLenR = cos(ang)
+            let wLenI = sin(ang)
+            var i = 0
+            while i < n {
+                var wR: Float = 1.0
+                var wI: Float = 0.0
+                let half = len >> 1
+                for k in 0..<half {
+                    let uR = real[i + k]
+                    let uI = imag[i + k]
+                    let vR = real[i + k + half] * wR - imag[i + k + half] * wI
+                    let vI = real[i + k + half] * wI + imag[i + k + half] * wR
+                    real[i + k] = uR + vR
+                    imag[i + k] = uI + vI
+                    real[i + k + half] = uR - vR
+                    imag[i + k + half] = uI - vI
+                    let nextWR = wR * wLenR - wI * wLenI
+                    wI = wR * wLenI + wI * wLenR
+                    wR = nextWR
+                }
+                i += len
+            }
+            len <<= 1
+        }
+
+        let halfN = n / 2
+        let halfOut = max(1, outputCount / 2)
+        var halfBands = [Float](repeating: 0, count: halfOut)
+        var bassSum: Float = 0
+        let bassBins = 6
+
+        for b in 0..<halfOut {
+            // Log-spaced bin mapping so bass, mids and highs all look lively around the circle
+            let f0 = Float(b) / Float(halfOut)
+            let f1 = Float(b + 1) / Float(halfOut)
+            let binStart = max(1, min(halfN - 1, Int(pow(Float(halfN - 1), f0))))
+            let binEnd = max(binStart + 1, min(halfN, Int(pow(Float(halfN - 1), f1)) + 1))
+            var peak: Float = 0
+            for bin in binStart..<binEnd {
+                let mag = sqrt(real[bin] * real[bin] + imag[bin] * imag[bin]) / Float(n / 4)
+                if mag > peak { peak = mag }
+            }
+            // Gentle perceptual boost for upper frequencies
+            let trebleTilt: Float = 1.0 + (Float(b) / Float(halfOut)) * 1.15
+            let scaled = min(1.0, max(0.0, pow(peak * trebleTilt * 1.65, 0.72)))
+            halfBands[b] = scaled
+            if b < bassBins { bassSum += scaled }
+        }
+
+        // Mirror symmetrically around 360° (bass meets cleanly, classic circular visualizer look)
+        var full = [Float](repeating: 0, count: outputCount)
+        for i in 0..<halfOut {
+            full[i] = halfBands[i]
+            full[outputCount - 1 - i] = halfBands[i]
+        }
+        return (full, min(1.0, bassSum / Float(bassBins)))
     }
 
     // MARK: - Playback Controls (Deck A)
@@ -218,6 +393,10 @@ final class AudioEngineManager {
         if isPlaying {
             playerA.pause()
             isPlaying = false
+            if !isMixPlaying {
+                spectrumLevels = Array(repeating: 0, count: 64)
+                bassLevel = 0
+            }
             HapticManager.light()
         } else {
             if fileA == nil, let track = currentTrack {

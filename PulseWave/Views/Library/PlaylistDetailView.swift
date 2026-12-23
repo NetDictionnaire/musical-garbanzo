@@ -12,8 +12,7 @@ struct PlaylistDetailView: View {
     @State private var editingTrack: Track?
     @State private var showSearch = false
     @State private var searchText = ""
-    @State private var showRenameAlert = false
-    @State private var renameDraft = ""
+    @State private var showEditPlaylist = false
 
     private var orderedTracks: [Track] {
         playlist.orderedTracks(from: allTracks)
@@ -32,21 +31,23 @@ struct PlaylistDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 // Header matching right reference screen: Cover left, meta + Title + subtitle + 3 icons right
                 HStack(alignment: .top, spacing: 16) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color(hex: playlist.accentHex), Color(hex: playlist.accentHex).opacity(0.45)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 112, height: 112)
-                            .shadow(color: Color(hex: playlist.accentHex).opacity(0.28), radius: 14, x: 0, y: 8)
-                        Image(systemName: "music.note.list")
-                            .font(.system(size: 38, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.95))
+                    Button {
+                        HapticManager.tap()
+                        showEditPlaylist = true
+                    } label: {
+                        ZStack(alignment: .bottomTrailing) {
+                            PlaylistCoverView(playlist: playlist, size: 112, cornerRadius: 22)
+                                .shadow(color: Color(hex: playlist.accentHex).opacity(0.28), radius: 14, x: 0, y: 8)
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(AppTheme.buttonPrimaryFg)
+                                .frame(width: 26, height: 26)
+                                .background(AppTheme.buttonPrimaryBg, in: Circle())
+                                .overlay(Circle().strokeBorder(AppTheme.background, lineWidth: 2))
+                                .offset(x: 4, y: 4)
+                        }
                     }
+                    .buttonStyle(.plain)
 
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Playlist · \(orderedTracks.count) titre\(orderedTracks.count > 1 ? "s" : "")")
@@ -87,10 +88,9 @@ struct PlaylistDetailView: View {
 
                             Menu {
                                 Button {
-                                    renameDraft = playlist.name
-                                    showRenameAlert = true
+                                    showEditPlaylist = true
                                 } label: {
-                                    Label("Renommer", systemImage: "pencil")
+                                    Label("Éditer nom, image & couleur", systemImage: "pencil")
                                 }
                                 Button {
                                     showAddTracks = true
@@ -203,7 +203,7 @@ struct PlaylistDetailView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, 155)
+            .padding(.bottom, 28)
         }
         .background(AppTheme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -239,17 +239,8 @@ struct PlaylistDetailView: View {
         .sheet(item: $editingTrack) { track in
             EditTrackSheet(track: track)
         }
-        .alert("Renommer la playlist", isPresented: $showRenameAlert) {
-            TextField("Nom", text: $renameDraft)
-            Button("Annuler", role: .cancel) {}
-            Button("Enregistrer") {
-                let clean = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !clean.isEmpty else { return }
-                playlist.name = clean
-                playlist.updatedAt = .now
-                try? context.save()
-                HapticManager.success()
-            }
+        .sheet(isPresented: $showEditPlaylist) {
+            EditPlaylistSheet(playlist: playlist)
         }
     }
 }

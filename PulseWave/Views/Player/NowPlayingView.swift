@@ -14,6 +14,8 @@ struct NowPlayingView: View {
     @State private var showEQSheet = false
     @State private var showMixPicker = false
     @State private var showThemePicker = false
+    @State private var showVisualizerSheet = false
+    @State private var settings = PlayerSettings.shared
     @State private var dragOffsetY: CGFloat = 0
 
     private func closePlayer() {
@@ -38,8 +40,6 @@ struct NowPlayingView: View {
             let waveformUnplayed: Color = useLightInk ? Color.white.opacity(0.28) : primaryInk.opacity(0.18)
 
             GeometryReader { screenGeo in
-                let artSize = min(310, max(210, screenGeo.size.width - 72))
-
                 VStack(spacing: 12) {
                     // Drag indicator grabber (visual cue for swipe-down to dismiss)
                     Capsule()
@@ -83,11 +83,65 @@ struct NowPlayingView: View {
 
                     Spacer(minLength: 4)
 
-                    // Hero artwork (cleanly compacts when GIF/Video Canvas background is active!)
-                    if track.backgroundMode == .video || track.backgroundMode == .gif {
-                        VStack(spacing: 10) {
-                            ArtworkView(track: track, size: 124, cornerRadius: 22)
-                                .shadow(color: .black.opacity(0.45), radius: 22, x: 0, y: 12)
+                    // Hero artwork + live audio-reactive circular visualizer (in front of background!)
+                    let visStyle = settings.visualizerStyle
+                    let visColor: Color = {
+                        let hex = settings.visualizerColorHex.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if hex.count >= 6 { return Color(hex: hex) }
+                        return useLightInk ? .white : (theme.isDarkBackground ? AppTheme.accent : Color(hex: "#151822"))
+                    }()
+                    let isVideoOrGIF = track.backgroundMode == .video || track.backgroundMode == .gif
+                    let isCircleArt = settings.visualizerShape == .circle && visStyle != .off
+                    let maxVisBox = isVideoOrGIF ? min(250, screenGeo.size.width - 60) : min(320, screenGeo.size.width - 36)
+                    let computedArtSize: CGFloat = {
+                        if isVideoOrGIF { return visStyle == .off ? 124 : 132 }
+                        if visStyle != .off && settings.visualizerPlacement == .around { return maxVisBox * 0.60 }
+                        return min(296, max(206, screenGeo.size.width - 72))
+                    }()
+                    let artRadius: CGFloat = isCircleArt ? computedArtSize / 2 : (isVideoOrGIF ? 22 : 30)
+
+                    VStack(spacing: 8) {
+                        ZStack {
+                            if visStyle != .off && settings.visualizerPlacement == .around {
+                                CircularVisualizerView(
+                                    levels: audio.spectrumLevels,
+                                    bassLevel: audio.bassLevel,
+                                    style: visStyle,
+                                    color: visColor,
+                                    innerRadius: computedArtSize * 0.5 + 6,
+                                    maxBarLength: max(22, (maxVisBox - computedArtSize) * 0.44),
+                                    isOverlay: false
+                                )
+                                .frame(width: maxVisBox, height: maxVisBox)
+                            }
+
+                            ArtworkView(track: track, size: computedArtSize, cornerRadius: artRadius)
+                                .shadow(
+                                    color: (useLightInk ? Color.black : Color(hex: track.backgroundColorHex))
+                                        .opacity(useLightInk ? 0.40 : 0.20),
+                                    radius: 22,
+                                    x: 0,
+                                    y: 12
+                                )
+                                .scaleEffect(audio.isPlaying ? 1.0 + CGFloat(audio.bassLevel) * 0.045 : 0.94)
+                                .animation(.spring(response: 0.25, dampingFraction: 0.72), value: audio.isPlaying)
+
+                            if visStyle != .off && settings.visualizerPlacement == .overlay {
+                                CircularVisualizerView(
+                                    levels: audio.spectrumLevels,
+                                    bassLevel: audio.bassLevel,
+                                    style: visStyle,
+                                    color: visColor,
+                                    innerRadius: computedArtSize * 0.34,
+                                    maxBarLength: computedArtSize * 0.16,
+                                    isOverlay: true
+                                )
+                                .frame(width: computedArtSize + 20, height: computedArtSize + 20)
+                            }
+                        }
+                        .frame(width: maxVisBox, height: visStyle == .off ? computedArtSize : maxVisBox)
+
+                        if isVideoOrGIF {
                             HStack(spacing: 5) {
                                 Image(systemName: track.backgroundMode.icon)
                                     .font(.caption2)
@@ -96,21 +150,9 @@ struct NowPlayingView: View {
                             }
                             .foregroundStyle(.white.opacity(0.9))
                             .padding(.horizontal, 11)
-                            .padding(.vertical, 5)
+                            .padding(.vertical, 4)
                             .background(.black.opacity(0.42), in: Capsule())
                         }
-                        .padding(.vertical, 36)
-                    } else {
-                        ArtworkView(track: track, size: artSize, cornerRadius: 30)
-                            .shadow(
-                                color: (useLightInk ? Color.black : Color(hex: track.backgroundColorHex))
-                                    .opacity(useLightInk ? 0.38 : 0.20),
-                                radius: 26,
-                                x: 0,
-                                y: 14
-                            )
-                            .scaleEffect(audio.isPlaying ? 1.0 : 0.94)
-                            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: audio.isPlaying)
                     }
 
                     Spacer(minLength: 4)
@@ -153,6 +195,12 @@ struct NowPlayingView: View {
                                 showThemePicker = true
                             } label: {
                                 Label("Thème & couleur de fond global", systemImage: "paintpalette.fill")
+                            }
+
+                            Button {
+                                showVisualizerSheet = true
+                            } label: {
+                                Label("Cercle audio (\(settings.visualizerStyle.rawValue))", systemImage: "sun.max")
                             }
 
                             Divider()
@@ -300,7 +348,7 @@ struct NowPlayingView: View {
                     }
 
                     // Minimalist quick tools row (keeps ALL PulseWave options 1 tap away!)
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         quickPill(
                             title: String(format: "%.2gx", audio.playbackSpeed),
                             icon: "speedometer",
@@ -314,6 +362,13 @@ struct NowPlayingView: View {
                             active: audio.activeEQPreset != .flat || audio.reverbMix > 0,
                             useLightInk: useLightInk
                         ) { showEQSheet = true }
+
+                        quickPill(
+                            title: "Cercle",
+                            icon: "sun.max",
+                            active: settings.visualizerStyle != .off,
+                            useLightInk: useLightInk
+                        ) { showVisualizerSheet = true }
 
                         quickPill(
                             title: "Mix",
@@ -336,7 +391,7 @@ struct NowPlayingView: View {
                             useLightInk: useLightInk
                         ) { showEdit = true }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .padding(.bottom, 16)
                 }
                 .frame(width: screenGeo.size.width, height: screenGeo.size.height)
@@ -379,6 +434,9 @@ struct NowPlayingView: View {
             }
             .sheet(isPresented: $showThemePicker) {
                 ThemePickerSheet()
+            }
+            .sheet(isPresented: $showVisualizerSheet) {
+                VisualizerSettingsSheet(track: track)
             }
             .sheet(isPresented: $showSpeedSheet) {
                 QuickSpeedSheet()
@@ -446,6 +504,7 @@ struct NowPlayingView: View {
                 Text(title)
                     .font(.system(size: 10, weight: .bold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .foregroundStyle(active ? activeFg : idleFg)
             .frame(maxWidth: .infinity)

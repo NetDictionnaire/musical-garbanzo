@@ -7,7 +7,7 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var bindableAudio = audio
-        ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
             Group {
                 switch selectedTab {
                 case 0:
@@ -21,17 +21,30 @@ struct ContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(theme.backgroundColor.ignoresSafeArea())
+            .clipped()
 
-            VStack(spacing: 8) {
+            // Solid docked bottom chrome (zero page content bleeding behind or below!)
+            VStack(spacing: 0) {
                 if audio.currentTrack != nil {
                     MiniPlayerBar()
+                        .padding(.top, 8)
+                        .padding(.bottom, 6)
                 }
 
                 PulseTabBar(selectedTab: $selectedTab)
             }
-            .ignoresSafeArea(edges: .bottom)
+            .background(
+                theme.cardColor
+                    .shadow(color: Color.black.opacity(theme.isDarkBackground ? 0.35 : 0.06), radius: 10, x: 0, y: -3)
+                    .ignoresSafeArea(edges: .bottom)
+            )
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(theme.borderColor)
+                    .frame(height: 0.7)
+            }
         }
+        .background(theme.backgroundColor.ignoresSafeArea())
         .preferredColorScheme(theme.colorScheme)
         .tint(theme.accentColor)
         .fullScreenCover(isPresented: $bindableAudio.isPresentingNowPlaying) {
@@ -75,13 +88,13 @@ private struct PulseTabBar: View {
                 let isSelected = selectedTab == item.index
                 Button {
                     if selectedTab != item.index {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
                             selectedTab = item.index
                         }
                         HapticManager.tabChanged()
                     }
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 3) {
                         ZStack {
                             if isSelected {
                                 Circle()
@@ -104,16 +117,7 @@ private struct PulseTabBar: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.top, 8)
-        .padding(.bottom, 26)
-        .background(
-            theme.cardColor
-                .shadow(color: Color.black.opacity(theme.isDarkBackground ? 0.35 : 0.06), radius: 12, x: 0, y: -4)
-        )
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(theme.borderColor)
-                .frame(height: 0.7)
-        }
+        .padding(.top, 7)
+        .padding(.bottom, 6)
     }
 }
