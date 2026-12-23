@@ -253,6 +253,95 @@ struct MixConsoleView: View {
                     }
                     .pulseCard()
 
+                    // 8D Spatial Audio Auto-Pan Card
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle(isOn: Binding(
+                            get: { audio.is8DEnabled },
+                            set: { audio.set8DEnabled($0) }
+                        )) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "headphones")
+                                    .font(.headline.weight(.bold))
+                                    .foregroundStyle(Color(hex: "#06B6D4"))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Mode Audio 8D (Auto-Pan)")
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(AppTheme.textPrimary)
+                                    Text("Le son tourne autour de toi — écouteurs recommandés")
+                                        .font(.caption2)
+                                        .foregroundStyle(AppTheme.textSecondary)
+                                }
+                            }
+                        }
+                        .tint(Color(hex: "#06B6D4"))
+
+                        if audio.is8DEnabled {
+                            // Live L <-> R stereo orbit indicator
+                            GeometryReader { geo in
+                                let w = max(1, geo.size.width)
+                                let x = CGFloat((audio.current8DPan + 1.0) / 2.0) * (w - 14)
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(AppTheme.surfaceElevated)
+                                        .frame(height: 8)
+                                    HStack {
+                                        Text("G").font(.system(size: 8, weight: .black)).foregroundStyle(AppTheme.textSecondary)
+                                        Spacer()
+                                        Text("D").font(.system(size: 8, weight: .black)).foregroundStyle(AppTheme.textSecondary)
+                                    }
+                                    .padding(.horizontal, 6)
+                                    .offset(y: -12)
+                                    Circle()
+                                        .fill(Color(hex: "#06B6D4"))
+                                        .frame(width: 14, height: 14)
+                                        .shadow(color: Color(hex: "#06B6D4").opacity(0.7), radius: 5)
+                                        .offset(x: x)
+                                }
+                            }
+                            .frame(height: 20)
+                            .padding(.top, 8)
+
+                            VStack(spacing: 6) {
+                                HStack {
+                                    Text("Vitesse de rotation")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(AppTheme.textPrimary)
+                                    Spacer()
+                                    Text(String(format: "%.2f Hz", audio.audio8DSpeed))
+                                        .font(.caption.monospacedDigit().weight(.bold))
+                                        .foregroundStyle(Color(hex: "#06B6D4"))
+                                }
+                                Slider(
+                                    value: Binding(
+                                        get: { audio.audio8DSpeed },
+                                        set: { audio.set8DParameters(speed: $0) }
+                                    ),
+                                    in: 0.06...0.35
+                                )
+                                .tint(Color(hex: "#06B6D4"))
+
+                                HStack {
+                                    Text("Amplitude stéréo")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(AppTheme.textPrimary)
+                                    Spacer()
+                                    Text("\(Int((audio.audio8DWidth * 100).rounded()))%")
+                                        .font(.caption.monospacedDigit().weight(.bold))
+                                        .foregroundStyle(Color(hex: "#06B6D4"))
+                                }
+                                Slider(
+                                    value: Binding(
+                                        get: { audio.audio8DWidth },
+                                        set: { audio.set8DParameters(width: $0) }
+                                    ),
+                                    in: 0.2...1.0
+                                )
+                                .tint(Color(hex: "#06B6D4"))
+                            }
+                        }
+                    }
+                    .pulseCard(elevated: true)
+
                     // 10-band EQ + all presets + reverb
                     EqualizerSectionView()
                 }

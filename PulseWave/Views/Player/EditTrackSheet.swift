@@ -30,6 +30,7 @@ struct EditTrackSheet: View {
     @State private var showLyricsSheet = false
     @State private var showExportSheet = false
     @State private var showVisualizerSheet = false
+    @State private var cropTarget: CropTarget?
     @State private var pendingTrimItem: PendingTrimItem?
     @State private var trimReplaceChoice: TrimImportConfig?
     @State private var showReplaceOrCopyDialog = false
@@ -115,7 +116,7 @@ struct EditTrackSheet: View {
                         }
 
                         if track.hasCustomAudioProfile {
-                            Text("Mémorisé : \(String(format: "%.2gx", track.preferredSpeed)) · EQ \(track.preferredEQPresetRaw ?? "Custom") · Reverb \(Int(track.preferredReverbMix ?? 0))%")
+                            Text("Mémorisé : \(String(format: "%.2gx", track.preferredSpeed)) · EQ \(track.preferredEQPresetRaw ?? "Custom") · Reverb \(Int(track.preferredReverbMix ?? 0))%\(track.preferred8DEnabled == true ? " · 8D" : "")")
                                 .font(.caption)
                                 .foregroundStyle(AppTheme.textPrimary)
                         } else {
@@ -332,6 +333,24 @@ struct EditTrackSheet: View {
                                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppTheme.border, lineWidth: 1))
                             }
                         }
+
+                        if track.artworkURL != nil {
+                            Button {
+                                HapticManager.tap()
+                                cropTarget = .artwork
+                            } label: {
+                                Label(
+                                    track.hasCustomArtworkCrop ? "Recadrer la pochette (modifié)" : "Recadrer la pochette (zoom / déplacer)",
+                                    systemImage: "crop"
+                                )
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(AppTheme.accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(AppTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                     .pulseCard(elevated: true)
 
@@ -432,6 +451,24 @@ struct EditTrackSheet: View {
                                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppTheme.border, lineWidth: 1))
                                 }
                             }
+
+                            if track.backgroundMediaURL != nil || track.artworkURL != nil {
+                                Button {
+                                    HapticManager.tap()
+                                    cropTarget = .background
+                                } label: {
+                                    Label(
+                                        track.hasCustomBackgroundCrop ? "Recadrer le fond (modifié)" : "Recadrer le fond (zoom / déplacer)",
+                                        systemImage: "crop"
+                                    )
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(AppTheme.accent)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .background(AppTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
 
                         if backgroundMode != .autoColor {
@@ -525,6 +562,14 @@ struct EditTrackSheet: View {
             }
             .sheet(isPresented: $showVisualizerSheet) {
                 VisualizerSettingsSheet(track: track)
+            }
+            .sheet(isPresented: Binding(
+                get: { cropTarget != nil },
+                set: { if !$0 { cropTarget = nil } }
+            )) {
+                if let target = cropTarget {
+                    MediaCropSheet(track: track, target: target)
+                }
             }
             .sheet(item: $pendingTrimItem) { item in
                 MediaTrimmerSheet(

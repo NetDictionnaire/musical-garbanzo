@@ -33,6 +33,12 @@ struct TrackBackgroundView: View {
                     if let url = track.backgroundMediaURL, FileManager.default.fileExists(atPath: url.path) {
                         AnimatedGIFView(url: url)
                             .frame(width: w, height: h)
+                            .scaleEffect(CGFloat(max(1.0, track.backgroundScale ?? 1.0)))
+                            .offset(
+                                x: CGFloat(track.backgroundOffsetX ?? 0) * w,
+                                y: CGFloat(track.backgroundOffsetY ?? 0) * h
+                            )
+                            .frame(width: w, height: h)
                             .clipped()
                             .blur(radius: CGFloat(track.backgroundBlur ?? 0))
                     } else {
@@ -41,6 +47,12 @@ struct TrackBackgroundView: View {
                 case .video:
                     if let url = track.backgroundMediaURL, FileManager.default.fileExists(atPath: url.path) {
                         LoopingVideoBackgroundView(url: url)
+                            .frame(width: w, height: h)
+                            .scaleEffect(CGFloat(max(1.0, track.backgroundScale ?? 1.0)))
+                            .offset(
+                                x: CGFloat(track.backgroundOffsetX ?? 0) * w,
+                                y: CGFloat(track.backgroundOffsetY ?? 0) * h
+                            )
                             .frame(width: w, height: h)
                             .clipped()
                             .blur(radius: CGFloat(track.backgroundBlur ?? 0))
@@ -115,6 +127,12 @@ struct TrackBackgroundView: View {
             Image(uiImage: img)
                 .resizable()
                 .scaledToFill()
+                .frame(width: width, height: height)
+                .scaleEffect(CGFloat(max(1.0, track.backgroundScale ?? 1.0)))
+                .offset(
+                    x: CGFloat(track.backgroundOffsetX ?? 0) * width,
+                    y: CGFloat(track.backgroundOffsetY ?? 0) * height
+                )
                 .frame(width: width, height: height)
                 .clipped()
                 .blur(radius: blurVal)

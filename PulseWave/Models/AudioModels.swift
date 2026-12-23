@@ -44,6 +44,14 @@ final class Track {
     var preferredVisualizerSensitivity: Double?
     var preferredVisualizerThickness: Double?
     var preferredVisualizerGlow: Double?
+    var preferred8DEnabled: Bool?
+    /// Non-destructive interactive zoom & normalized pan for artwork & background media
+    var artworkScale: Double?
+    var artworkOffsetX: Double?
+    var artworkOffsetY: Double?
+    var backgroundScale: Double?
+    var backgroundOffsetX: Double?
+    var backgroundOffsetY: Double?
     var sourceRaw: String
     var sourceURL: String?
     var isFavorite: Bool
@@ -151,6 +159,14 @@ final class Track {
 
     var hasCustomAudioProfile: Bool {
         perTrackProfileEnabled == true
+    }
+
+    var hasCustomArtworkCrop: Bool {
+        (artworkScale ?? 1.0) > 1.01 || abs(artworkOffsetX ?? 0) > 0.005 || abs(artworkOffsetY ?? 0) > 0.005
+    }
+
+    var hasCustomBackgroundCrop: Bool {
+        (backgroundScale ?? 1.0) > 1.01 || abs(backgroundOffsetX ?? 0) > 0.005 || abs(backgroundOffsetY ?? 0) > 0.005
     }
 
     var listenSeconds: Double {

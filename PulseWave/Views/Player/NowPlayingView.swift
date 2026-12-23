@@ -225,6 +225,15 @@ struct NowPlayingView: View {
                             }
 
                             Button {
+                                audio.set8DEnabled(!audio.is8DEnabled)
+                            } label: {
+                                Label(
+                                    audio.is8DEnabled ? "Audio 8D : Activé" : "Audio 8D : Désactivé",
+                                    systemImage: "headphones"
+                                )
+                            }
+
+                            Button {
                                 showVisualizerSheet = true
                             } label: {
                                 Label("Cercle audio réactif", systemImage: "sun.max")
@@ -282,62 +291,69 @@ struct NowPlayingView: View {
                     .padding(.horizontal, 26)
                     .padding(.top, 2)
 
-                    // Compact A-B Loop & Lyrics strip
-                    HStack(spacing: 8) {
-                        abChip(
-                            title: audio.loopA.map { "A \(MediaStorageManager.formatTime($0))" } ?? "A",
-                            active: audio.loopA != nil,
-                            tint: AppTheme.accent,
-                            useLightInk: useLightInk
-                        ) { audio.setLoopA() }
-
-                        abChip(
-                            title: audio.loopB.map { "B \(MediaStorageManager.formatTime($0))" } ?? "B",
-                            active: audio.loopB != nil,
-                            tint: AppTheme.warning,
-                            useLightInk: useLightInk
-                        ) { audio.setLoopB() }
-
-                        if audio.loopA != nil && audio.loopB != nil {
+                    // Compact A-B Loop, 8D & Lyrics strip
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
                             abChip(
-                                title: audio.isABLoopEnabled ? "Boucle ON" : "Boucle OFF",
-                                active: audio.isABLoopEnabled,
+                                title: audio.loopA.map { "A \(MediaStorageManager.formatTime($0))" } ?? "A",
+                                active: audio.loopA != nil,
                                 tint: AppTheme.accent,
                                 useLightInk: useLightInk
-                            ) { audio.toggleABLoop() }
-                        }
+                            ) { audio.setLoopA() }
 
-                        if audio.loopA != nil || audio.loopB != nil {
+                            abChip(
+                                title: audio.loopB.map { "B \(MediaStorageManager.formatTime($0))" } ?? "B",
+                                active: audio.loopB != nil,
+                                tint: AppTheme.warning,
+                                useLightInk: useLightInk
+                            ) { audio.setLoopB() }
+
+                            if audio.loopA != nil && audio.loopB != nil {
+                                abChip(
+                                    title: audio.isABLoopEnabled ? "Boucle ON" : "Boucle OFF",
+                                    active: audio.isABLoopEnabled,
+                                    tint: AppTheme.accent,
+                                    useLightInk: useLightInk
+                                ) { audio.toggleABLoop() }
+                            }
+
+                            if audio.loopA != nil || audio.loopB != nil {
+                                Button {
+                                    audio.clearABLoop()
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(secondaryInk)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            abChip(
+                                title: audio.is8DEnabled ? "8D ON" : "8D",
+                                active: audio.is8DEnabled,
+                                tint: Color(hex: "#06B6D4"),
+                                useLightInk: useLightInk
+                            ) { audio.set8DEnabled(!audio.is8DEnabled) }
+
                             Button {
-                                audio.clearABLoop()
+                                HapticManager.tap()
+                                showLyricsSheet = true
                             } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(secondaryInk)
+                                HStack(spacing: 4) {
+                                    Image(systemName: "quote.bubble")
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text("Paroles")
+                                        .font(.system(size: 11, weight: .bold))
+                                }
+                                .foregroundStyle(track.lyricsText != nil ? (useLightInk ? .white : AppTheme.accent) : secondaryInk)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(controlIconBg, in: Capsule())
                             }
                             .buttonStyle(.plain)
                         }
-
-                        Spacer()
-
-                        Button {
-                            HapticManager.tap()
-                            showLyricsSheet = true
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "quote.bubble")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text("Paroles")
-                                    .font(.system(size: 11, weight: .bold))
-                            }
-                            .foregroundStyle(track.lyricsText != nil ? (useLightInk ? .white : AppTheme.accent) : secondaryInk)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(controlIconBg, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 24)
                     }
-                    .padding(.horizontal, 24)
 
                     // Playback controls (shuffle, prev, big filled circle play, next, repeat)
                     HStack(spacing: 0) {

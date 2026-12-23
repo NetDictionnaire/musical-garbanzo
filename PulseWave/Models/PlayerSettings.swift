@@ -123,6 +123,33 @@ final class PlayerSettings {
         didSet { defaults.set(autoApplyTrackProfiles, forKey: Keys.autoApplyProfiles) }
     }
 
+    // 8D Spatial Auto-Pan Audio
+    var audio8DEnabled: Bool {
+        didSet { defaults.set(audio8DEnabled, forKey: Keys.audio8DEnabled) }
+    }
+
+    /// Rotation frequency in Hz (`0.06` slow -> `0.35` fast)
+    var audio8DSpeed: Double {
+        didSet {
+            let clamped = max(0.06, min(0.35, audio8DSpeed))
+            if clamped != audio8DSpeed { audio8DSpeed = clamped; return }
+            defaults.set(audio8DSpeed, forKey: Keys.audio8DSpeed)
+        }
+    }
+
+    /// Stereo sweep width (`0.2...1.0`)
+    var audio8DWidth: Double {
+        didSet {
+            let clamped = max(0.2, min(1.0, audio8DWidth))
+            if clamped != audio8DWidth { audio8DWidth = clamped; return }
+            defaults.set(audio8DWidth, forKey: Keys.audio8DWidth)
+        }
+    }
+
+    var karaokePulseEnabled: Bool {
+        didSet { defaults.set(karaokePulseEnabled, forKey: Keys.karaokePulse) }
+    }
+
     var visualizerStyle: VisualizerStyle {
         get { VisualizerStyle(rawValue: visualizerStyleRaw) ?? .radialBars }
         set { visualizerStyleRaw = newValue.rawValue }
@@ -170,6 +197,10 @@ final class PlayerSettings {
         static let autoDJDuration = "pw_autodj_duration"
         static let clipboardDetect = "pw_clipboard_detect"
         static let autoApplyProfiles = "pw_auto_apply_profiles"
+        static let audio8DEnabled = "pw_8d_enabled"
+        static let audio8DSpeed = "pw_8d_speed"
+        static let audio8DWidth = "pw_8d_width"
+        static let karaokePulse = "pw_karaoke_pulse"
     }
 
     private init() {
@@ -203,5 +234,11 @@ final class PlayerSettings {
         self.autoDJTransitionDuration = savedAutoDJ > 0 ? savedAutoDJ : 6.0
         self.clipboardDetectionEnabled = defaults.object(forKey: Keys.clipboardDetect) == nil ? true : defaults.bool(forKey: Keys.clipboardDetect)
         self.autoApplyTrackProfiles = defaults.object(forKey: Keys.autoApplyProfiles) == nil ? true : defaults.bool(forKey: Keys.autoApplyProfiles)
+        self.audio8DEnabled = defaults.bool(forKey: Keys.audio8DEnabled)
+        let saved8DSpeed = defaults.double(forKey: Keys.audio8DSpeed)
+        self.audio8DSpeed = saved8DSpeed > 0 ? saved8DSpeed : 0.14
+        let saved8DWidth = defaults.double(forKey: Keys.audio8DWidth)
+        self.audio8DWidth = saved8DWidth > 0 ? saved8DWidth : 0.92
+        self.karaokePulseEnabled = defaults.object(forKey: Keys.karaokePulse) == nil ? true : defaults.bool(forKey: Keys.karaokePulse)
     }
 }

@@ -7,6 +7,10 @@ struct ArtworkView: View {
     var cornerRadius: CGFloat = 12
 
     var body: some View {
+        let scale = CGFloat(max(1.0, track.artworkScale ?? 1.0))
+        let ox = CGFloat(track.artworkOffsetX ?? 0) * size
+        let oy = CGFloat(track.artworkOffsetY ?? 0) * size
+
         Group {
             if let url = track.artworkURL,
                FileManager.default.fileExists(atPath: url.path),
@@ -14,6 +18,9 @@ struct ArtworkView: View {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
+                    .frame(width: size, height: size)
+                    .scaleEffect(scale)
+                    .offset(x: ox, y: oy)
             } else {
                 ZStack {
                     LinearGradient(

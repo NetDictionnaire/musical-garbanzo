@@ -52,6 +52,12 @@ final class AudioEngineManager {
     var isAutoDJRunning: Bool = false
     var autoDJProgress: Double = 0
 
+    // 8D Spatial Audio Auto-Pan state
+    var is8DEnabled: Bool = false
+    var audio8DSpeed: Double = 0.14
+    var audio8DWidth: Double = 0.92
+    var current8DPan: Float = 0
+
     var errorMessage: String?
 
     var progress: Double {
@@ -73,6 +79,7 @@ final class AudioEngineManager {
     private let timePitch = AVAudioUnitTimePitch()
     private let eqNode = AVAudioUnitEQ(numberOfBands: 10)
     private let reverbNode = AVAudioUnitReverb()
+    private let spatialMixer = AVAudioMixerNode()
 
     private var fileA: AVAudioFile?
     private var fileB: AVAudioFile?
@@ -85,6 +92,8 @@ final class AudioEngineManager {
     private let meterThrottle = MeterThrottle()
     private var progressTask: Task<Void, Never>?
     private var autoDJTask: Task<Void, Never>?
+    private var pan8DTask: Task<Void, Never>?
+    private var pan8DPhase: Double = 0
     private var listenAccumulator: Double = 0
     private var isAutoCrossfading = false
     private var modelContextRef: ModelContext?
@@ -96,6 +105,9 @@ final class AudioEngineManager {
         self.activeEQPreset = settings.selectedEQPreset
         self.reverbMix = settings.reverbMix
         self.eqGains = settings.selectedEQPreset == .custom ? settings.customEQGains : settings.selectedEQPreset.gains
+        self.is8DEnabled = settings.audio8DEnabled
+        self.audio8DSpeed = settings.audio8DSpeed
+        self.audio8DWidth = settings.audio8DWidth
         configureAudioSession()
         configureEngineGraph()
         applyEQGains(eqGains, persist: false)
@@ -145,16 +157,18 @@ final class AudioEngineManager {
         engine.attach(timePitch)
         engine.attach(eqNode)
         engine.attach(reverbNode)
+        engine.attach(spatialMixer)
 
         engine.connect(playerA, to: mixerA, format: nil)
         engine.connect(playerB, to: mixerB, format: nil)
         engine.connect(mixerA, to: blendMixer, format: nil)
         engine.connect(mixerB, to: blendMixer, format: nil)
-        // Signal chain: Dual-deck mixer -> Time/Pitch -> 10-band EQ -> Reverb -> Main output
+        // Signal chain: Dual-deck mixer -> Time/Pitch -> 10-band EQ -> Reverb -> 8D Spatial Pan -> Main output
         engine.connect(blendMixer, to: timePitch, format: nil)
         engine.connect(timePitch, to: eqNode, format: nil)
         engine.connect(eqNode, to: reverbNode, format: nil)
-        engine.connect(reverbNode, to: engine.mainMixerNode, format: nil)
+        engine.connect(reverbNode, to: spatialMixer, format: nil)
+        engine.connect(spatialMixer, to: engine.mainMixerNode, format: nil)
 
         applyCrossfader()
     }
@@ -391,6 +405,9 @@ final class AudioEngineManager {
                 if let rev = track.preferredReverbMix {
                     applyReverb(mix: rev, persist: false)
                 }
+                if let p8d = track.preferred8DEnabled {
+                    set8DEnabled(p8d, persist: false)
+                }
             } else if PlayerSettings.shared.rememberTrackSpeed, track.preferredSpeed > 0 {
                 applySpeedAndPitch(speed: track.preferredSpeed, preservePitch: preservePitch, persist: false)
             }
@@ -420,6 +437,7 @@ final class AudioEngineManager {
             }
             updateNowPlayingInfo()
             startProgressLoop()
+            update8DLoopState()
             HapticManager.tap()
         } catch {
             errorMessage = "Impossible de lire « \(track.title) » : \(error.localizedDescription)"
@@ -435,6 +453,7 @@ final class AudioEngineManager {
             if !isMixPlaying {
                 spectrumLevels = Array(repeating: 0, count: 64)
                 bassLevel = 0
+                stop8DLoop(resetPan: false)
             }
             HapticManager.light()
         } else {
@@ -449,6 +468,7 @@ final class AudioEngineManager {
             playerA.play()
             isPlaying = true
             startProgressLoop()
+            update8DLoopState()
             HapticManager.light()
         }
         updateNowPlayingInfo()
@@ -648,6 +668,7 @@ final class AudioEngineManager {
         track.preferredEQPresetRaw = activeEQPreset.rawValue
         track.preferredEQGains = eqGains
         track.preferredReverbMix = reverbMix
+        track.preferred8DEnabled = is8DEnabled
         try? modelContextRef?.save()
         HapticManager.success()
     }
@@ -658,8 +679,74 @@ final class AudioEngineManager {
         track.preferredEQPresetRaw = nil
         track.preferredEQGains = nil
         track.preferredReverbMix = nil
+        track.preferred8DEnabled = nil
         try? modelContextRef?.save()
         HapticManager.warning()
+    }
+
+    // MARK: - 8D Spatial Auto-Pan Control
+    func set8DEnabled(_ enabled: Bool, persist: Bool = true) {
+        is8DEnabled = enabled
+        if persist {
+            PlayerSettings.shared.audio8DEnabled = enabled
+        }
+        if enabled {
+            update8DLoopState()
+        } else {
+            stop8DLoop(resetPan: true)
+        }
+        HapticManager.selection()
+    }
+
+    func set8DParameters(speed: Double? = nil, width: Double? = nil) {
+        if let speed {
+            let clamped = max(0.06, min(0.35, speed))
+            audio8DSpeed = clamped
+            PlayerSettings.shared.audio8DSpeed = clamped
+        }
+        if let width {
+            let clamped = max(0.2, min(1.0, width))
+            audio8DWidth = clamped
+            PlayerSettings.shared.audio8DWidth = clamped
+        }
+    }
+
+    private func update8DLoopState() {
+        guard is8DEnabled, (isPlaying || isMixPlaying) else {
+            stop8DLoop(resetPan: !is8DEnabled)
+            return
+        }
+        guard pan8DTask == nil else { return }
+        pan8DTask = Task { @MainActor [weak self] in
+            let stepSec = 0.033
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(33))
+                guard let self, self.is8DEnabled, (self.isPlaying || self.isMixPlaying) else {
+                    self?.pan8DTask = nil
+                    return
+                }
+                self.pan8DPhase += 2.0 * Double.pi * self.audio8DSpeed * stepSec
+                if self.pan8DPhase > 2.0 * Double.pi {
+                    self.pan8DPhase -= 2.0 * Double.pi
+                }
+                let panValue = Float(sin(self.pan8DPhase) * self.audio8DWidth)
+                self.spatialMixer.pan = panValue
+                self.current8DPan = panValue
+                // Subtle headphone depth feeling (gentle volume dip at extreme edges)
+                let edgeDamp = Float(1.0 - abs(panValue) * 0.08)
+                self.spatialMixer.outputVolume = edgeDamp
+            }
+        }
+    }
+
+    private func stop8DLoop(resetPan: Bool) {
+        pan8DTask?.cancel()
+        pan8DTask = nil
+        if resetPan {
+            spatialMixer.pan = 0
+            spatialMixer.outputVolume = 1.0
+            current8DPan = 0
+        }
     }
 
     // MARK: - A-B Loop
@@ -801,6 +888,7 @@ final class AudioEngineManager {
                     applyCrossfader()
                 }
                 startProgressLoop()
+                update8DLoopState()
             }
             HapticManager.medium()
         } catch {
