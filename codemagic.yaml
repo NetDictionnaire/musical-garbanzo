@@ -1,0 +1,76 @@
+workflows:
+  pulsewave-ios-unsigned:
+    name: Build PulseWave Unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Check Xcode version
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          xcodegen generate --spec project.yml
+
+      - name: Build PulseWave (Release, iphoneos, unsigned)
+        script: |
+          #!/usr/bin/env bash
+          set +e
+          set -o pipefail
+          xcodebuild \
+            -project PulseWave.xcodeproj \
+            -scheme PulseWave \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build 2>&1 | tee build.log
+          BUILD_STATUS=${PIPESTATUS[0]}
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "===== XCODE ERRORS ====="
+            grep -E "error:|fatal error:|BUILD FAILED" build.log | head -n 40 || true
+            exit "$BUILD_STATUS"
+          fi
+
+      - name: Package Payload into PulseWave.ipa
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          APP_PATH="build/Build/Products/Release-iphoneos/PulseWave.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: $APP_PATH not found!"
+            find build/Build/Products -maxdepth 3 || true
+            exit 1
+          fi
+          rm -rf Payload PulseWave.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/PulseWave.app
+          zip -r -9 PulseWave.ipa Payload
+          ls -lh PulseWave.ipa
+    artifacts:
+      - PulseWave.ipa
+      - build.log
