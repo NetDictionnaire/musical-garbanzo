@@ -1,0 +1,101 @@
+name: Build PulseWave IPA
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        run: |
+          echo "Available Xcodes:"
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build PulseWave (Release, iphoneos, unsigned)
+        id: xcodebuild
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          xcodebuild \
+            -project PulseWave.xcodeproj \
+            -scheme PulseWave \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build 2>&1 | tee build.log
+          BUILD_STATUS=${PIPESTATUS[0]}
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            grep -E "error:|fatal error:|BUILD FAILED" build.log | head -n 12 | while IFS= read -r line; do
+              escaped="${line//%/%%}"
+              echo "::error::${escaped}"
+            done
+            tail -n 12 build.log | while IFS= read -r line; do
+              escaped="${line//%/%%}"
+              echo "::warning::${escaped}"
+            done
+            exit "$BUILD_STATUS"
+          fi
+
+      - name: Package Payload into PulseWave.ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="build/Build/Products/Release-iphoneos/PulseWave.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: $APP_PATH not found!"
+            find build/Build/Products -maxdepth 3 || true
+            exit 1
+          fi
+          rm -rf Payload PulseWave.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/PulseWave.app
+          zip -r -9 PulseWave.ipa Payload
+          ls -lh PulseWave.ipa
+
+      - name: Upload PulseWave.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseWave-ipa
+          path: PulseWave.ipa
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release (on tag or manual dispatch)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}"
+          name: "${{ startsWith(github.ref, 'refs/tags/v') && format('PulseWave {0}', github.ref_name) || format('PulseWave Build #{0}', github.run_number) }}"
+          body: |
+            Build iOS non signé (`PulseWave.ipa`) prêt pour **LiveContainer** via **SideStore**.
+          files: PulseWave.ipa
+          prerelease: ${{ github.event_name == 'workflow_dispatch' }}

@@ -1,0 +1,674 @@
+import AVFoundation
+import Foundation
+import MediaPlayer
+import Observation
+import SwiftData
+import UIKit
+
+@MainActor
+@Observable
+final class AudioEngineManager {
+    // MARK: - Published Playback State (Deck A = Primary Player)
+    var currentTrack: Track?
+    var isPlaying: Bool = false
+    var currentTime: Double = 0
+    var duration: Double = 0
+    var isPresentingNowPlaying: Bool = false
+    var isShuffleEnabled: Bool = false
+    var repeatMode: RepeatMode = .off
+
+    // Queue & History
+    var queue: [Track] = []
+    var playedHistory: [Track] = []
+
+    // Speed, Pitch, EQ & Reverb
+    var playbackSpeed: Double = 1.0
+    var preservePitch: Bool = true
+    var activeEQPreset: EQPresetType = .flat
+    var activeCustomPresetName: String?
+    var eqGains: [Float] = Array(repeating: 0, count: 10)
+    var reverbMix: Float = 0
+
+    // Deck B (Live DJ Mixer: "Mix with another song")
+    var mixTrack: Track?
+    var isMixPlaying: Bool = false
+    var mixCurrentTime: Double = 0
+    var mixDuration: Double = 0
+    var deckAVolume: Float = 1.0
+    var deckBVolume: Float = 1.0
+    /// `0.0` = 100% Deck A, `0.5` = 50/50 blend, `1.0` = 100% Deck B
+    var crossfader: Double = 0.0
+
+    var errorMessage: String?
+
+    var progress: Double {
+        guard duration > 0 else { return 0 }
+        return max(0, min(1, currentTime / duration))
+    }
+
+    var formattedCurrentTime: String { MediaStorageManager.formatTime(currentTime) }
+    var formattedDuration: String { MediaStorageManager.formatTime(duration) }
+    var formattedRemainingTime: String { "-\(MediaStorageManager.formatTime(max(0, duration - currentTime)))" }
+
+    // MARK: - AVAudioEngine Graph
+    private let engine = AVAudioEngine()
+    private let playerA = AVAudioPlayerNode()
+    private let playerB = AVAudioPlayerNode()
+    private let mixerA = AVAudioMixerNode()
+    private let mixerB = AVAudioMixerNode()
+    private let blendMixer = AVAudioMixerNode()
+    private let timePitch = AVAudioUnitTimePitch()
+    private let eqNode = AVAudioUnitEQ(numberOfBands: 10)
+    private let reverbNode = AVAudioUnitReverb()
+
+    private var fileA: AVAudioFile?
+    private var fileB: AVAudioFile?
+    private var seekOffsetA: Double = 0
+    private var seekOffsetB: Double = 0
+    private var scheduleTokenA: Int = 0
+    private var scheduleTokenB: Int = 0
+    private var isEngineConfigured = false
+    private var progressTask: Task<Void, Never>?
+    private var isAutoCrossfading = false
+    private var modelContextRef: ModelContext?
+
+    init() {
+        let settings = PlayerSettings.shared
+        self.playbackSpeed = settings.playbackSpeed
+        self.preservePitch = settings.preservePitch
+        self.activeEQPreset = settings.selectedEQPreset
+        self.reverbMix = settings.reverbMix
+        self.eqGains = settings.selectedEQPreset == .custom ? settings.customEQGains : settings.selectedEQPreset.gains
+        configureAudioSession()
+        configureEngineGraph()
+        applyEQGains(eqGains, persist: false)
+        applyReverb(mix: reverbMix, persist: false)
+        applySpeedAndPitch(speed: playbackSpeed, preservePitch: preservePitch, persist: false)
+        configureRemoteCommands()
+        observeInterruptions()
+    }
+
+    func attachContext(_ context: ModelContext) {
+        self.modelContextRef = context
+    }
+
+    // MARK: - Engine Setup
+    private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+        } catch {
+            print("AVAudioSession error: \(error.localizedDescription)")
+        }
+    }
+
+    private func configureEngineGraph() {
+        guard !isEngineConfigured else { return }
+        isEngineConfigured = true
+
+        // Configure 10 parametric peaking EQ bands
+        for (i, freq) in EQFrequencies.bands.enumerated() {
+            let band = eqNode.bands[i]
+            band.filterType = i == 0 ? .lowShelf : (i == EQFrequencies.bands.count - 1 ? .highShelf : .parametric)
+            band.frequency = freq
+            band.bandwidth = 1.0
+            band.gain = 0
+            band.bypass = false
+        }
+
+        reverbNode.loadFactoryPreset(.largeHall)
+        reverbNode.wetDryMix = 0
+
+        engine.attach(playerA)
+        engine.attach(playerB)
+        engine.attach(mixerA)
+        engine.attach(mixerB)
+        engine.attach(blendMixer)
+        engine.attach(timePitch)
+        engine.attach(eqNode)
+        engine.attach(reverbNode)
+
+        engine.connect(playerA, to: mixerA, format: nil)
+        engine.connect(playerB, to: mixerB, format: nil)
+        engine.connect(mixerA, to: blendMixer, format: nil)
+        engine.connect(mixerB, to: blendMixer, format: nil)
+        // Signal chain: Dual-deck mixer -> Time/Pitch -> 10-band EQ -> Reverb -> Main output
+        engine.connect(blendMixer, to: timePitch, format: nil)
+        engine.connect(timePitch, to: eqNode, format: nil)
+        engine.connect(eqNode, to: reverbNode, format: nil)
+        engine.connect(reverbNode, to: engine.mainMixerNode, format: nil)
+
+        applyCrossfader()
+    }
+
+    private func startEngineIfNeeded() {
+        configureAudioSession()
+        guard !engine.isRunning else { return }
+        do {
+            try engine.start()
+        } catch {
+            errorMessage = "Erreur moteur audio : \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Playback Controls (Deck A)
+    func play(_ track: Track, contextTracks: [Track]? = nil, openPlayer: Bool = false) {
+        if let current = currentTrack, current.id != track.id {
+            playedHistory.append(current)
+            if playedHistory.count > 50 { playedHistory.removeFirst() }
+        }
+
+        if let contextTracks {
+            if let idx = contextTracks.firstIndex(where: { $0.id == track.id }) {
+                var upcoming = Array(contextTracks[(idx + 1)...])
+                if isShuffleEnabled { upcoming.shuffle() }
+                queue = upcoming
+            }
+        }
+
+        guard let url = ensureFileExists(track) else { return }
+
+        do {
+            let file = try AVAudioFile(forReading: url)
+            scheduleTokenA += 1
+            playerA.stop()
+            fileA = file
+            currentTrack = track
+            seekOffsetA = 0
+            currentTime = 0
+            let sr = file.processingFormat.sampleRate
+            duration = sr > 0 ? Double(file.length) / sr : track.durationSeconds
+            if track.durationSeconds == 0 && duration > 0 {
+                track.durationSeconds = duration
+            }
+
+            // Reconnect playerA with the file's native format for glitch-free HQ playback
+            reconnectPlayer(playerA, to: mixerA, format: file.processingFormat)
+            startEngineIfNeeded()
+
+            // Optional per-track speed memory
+            if PlayerSettings.shared.rememberTrackSpeed, track.preferredSpeed > 0 {
+                applySpeedAndPitch(speed: track.preferredSpeed, preservePitch: preservePitch, persist: false)
+            }
+
+            scheduleFrom(deck: .a, offsetSeconds: 0, file: file)
+            playerA.play()
+            isPlaying = true
+            isAutoCrossfading = false
+
+            track.playCount += 1
+            track.lastPlayedAt = .now
+            try? modelContextRef?.save()
+
+            if openPlayer {
+                isPresentingNowPlaying = true
+            }
+            updateNowPlayingInfo()
+            startProgressLoop()
+            HapticManager.tap()
+        } catch {
+            errorMessage = "Impossible de lire « \(track.title) » : \(error.localizedDescription)"
+            HapticManager.error()
+        }
+    }
+
+    func togglePlayPause() {
+        guard currentTrack != nil else { return }
+        if isPlaying {
+            playerA.pause()
+            isPlaying = false
+            HapticManager.light()
+        } else {
+            if fileA == nil, let track = currentTrack {
+                play(track)
+                return
+            }
+            startEngineIfNeeded()
+            if currentTime >= max(0, duration - 0.15) {
+                seek(to: 0)
+            }
+            playerA.play()
+            isPlaying = true
+            startProgressLoop()
+            HapticManager.light()
+        }
+        updateNowPlayingInfo()
+    }
+
+    func seek(to seconds: Double) {
+        guard let fileA else { return }
+        let clamped = max(0, min(duration, seconds))
+        scheduleTokenA += 1
+        let wasPlaying = isPlaying
+        playerA.stop()
+        seekOffsetA = clamped
+        currentTime = clamped
+        scheduleFrom(deck: .a, offsetSeconds: clamped, file: fileA)
+        if wasPlaying {
+            startEngineIfNeeded()
+            playerA.play()
+        }
+        updateNowPlayingInfo()
+    }
+
+    func playNext(automatic: Bool = false) {
+        if repeatMode == .one, let current = currentTrack, automatic {
+            seek(to: 0)
+            if !isPlaying { togglePlayPause() }
+            return
+        }
+
+        if let next = nextInQueue() {
+            play(next)
+            return
+        }
+
+        if repeatMode == .all, !playedHistory.isEmpty {
+            let restartQueue = playedHistory
+            playedHistory.removeAll()
+            let first = restartQueue[0]
+            queue = Array(restartQueue.dropFirst())
+            play(first)
+            return
+        }
+
+        if automatic {
+            isPlaying = false
+            currentTime = duration
+            updateNowPlayingInfo()
+        }
+    }
+
+    func playPrevious() {
+        if currentTime > 3.0 {
+            seek(to: 0)
+            HapticManager.light()
+            return
+        }
+        if let prev = playedHistory.popLast() {
+            if let current = currentTrack {
+                queue.insert(current, at: 0)
+            }
+            play(prev)
+        } else {
+            seek(to: 0)
+        }
+    }
+
+    private func nextInQueue() -> Track? {
+        guard !queue.isEmpty else { return nil }
+        if isShuffleEnabled {
+            let idx = Int.random(in: 0..<queue.count)
+            return queue.remove(at: idx)
+        }
+        return queue.removeFirst()
+    }
+
+    // MARK: - Queue Management
+    func addToQueue(_ track: Track) {
+        queue.append(track)
+        HapticManager.light()
+    }
+
+    func playNextInQueue(_ track: Track) {
+        queue.insert(track, at: 0)
+        HapticManager.light()
+    }
+
+    func removeFromQueue(at offsets: IndexSet) {
+        queue.remove(atOffsets: offsets)
+        HapticManager.warning()
+    }
+
+    func moveInQueue(from source: IndexSet, to destination: Int) {
+        queue.move(fromOffsets: source, toOffset: destination)
+    }
+
+    func clearQueue() {
+        queue.removeAll()
+        HapticManager.warning()
+    }
+
+    func toggleShuffle() {
+        isShuffleEnabled.toggle()
+        HapticManager.selection()
+    }
+
+    func cycleRepeatMode() {
+        repeatMode = repeatMode.next
+        HapticManager.selection()
+    }
+
+    // MARK: - Speed, Pitch, EQ & Reverb Controls
+    func applySpeedAndPitch(speed: Double, preservePitch: Bool? = nil, persist: Bool = true) {
+        let clamped = max(0.5, min(2.0, speed))
+        self.playbackSpeed = clamped
+        if let preservePitch { self.preservePitch = preservePitch }
+
+        timePitch.rate = Float(clamped)
+        if self.preservePitch {
+            timePitch.pitch = 0
+        } else {
+            // Exact vinyl/nightcore/slowed pitch shift: 1200 cents per octave
+            timePitch.pitch = Float(1200.0 * log2(clamped))
+        }
+
+        if persist {
+            PlayerSettings.shared.playbackSpeed = clamped
+            PlayerSettings.shared.preservePitch = self.preservePitch
+            currentTrack?.preferredSpeed = clamped
+            try? modelContextRef?.save()
+        }
+        updateNowPlayingInfo()
+    }
+
+    func selectEQPreset(_ preset: EQPresetType) {
+        activeEQPreset = preset
+        activeCustomPresetName = nil
+        let targetGains = preset == .custom ? PlayerSettings.shared.customEQGains : preset.gains
+        applyEQGains(targetGains, persist: false)
+        applyReverb(mix: preset == .custom ? PlayerSettings.shared.reverbMix : preset.defaultReverbMix, persist: true)
+        PlayerSettings.shared.selectedEQPreset = preset
+
+        // Nice touch: Slowed + Reverb Feel / Nightcore Bright gently inform speed only when tapped explicitly?
+        // Keep speed decoupled so users control speed independently, just show a crisp hint in UI!
+        HapticManager.selection()
+    }
+
+    func applyCustomPreset(_ preset: CustomEQPreset) {
+        activeEQPreset = .custom
+        activeCustomPresetName = preset.name
+        applyEQGains(preset.gains, persist: true)
+        applyReverb(mix: preset.reverbMix, persist: true)
+        PlayerSettings.shared.selectedEQPreset = .custom
+        HapticManager.selection()
+    }
+
+    func setEQBand(_ index: Int, gain: Float) {
+        guard index >= 0 && index < 10 else { return }
+        let clamped = max(EQFrequencies.minGain, min(EQFrequencies.maxGain, gain))
+        eqGains[index] = clamped
+        eqNode.bands[index].gain = clamped
+        activeEQPreset = .custom
+        activeCustomPresetName = nil
+        PlayerSettings.shared.selectedEQPreset = .custom
+        PlayerSettings.shared.customEQGains = eqGains
+    }
+
+    func applyEQGains(_ gains: [Float], persist: Bool = true) {
+        guard gains.count == 10 else { return }
+        for i in 0..<10 {
+            let g = max(EQFrequencies.minGain, min(EQFrequencies.maxGain, gains[i]))
+            eqGains[i] = g
+            eqNode.bands[i].gain = g
+        }
+        if persist {
+            PlayerSettings.shared.customEQGains = eqGains
+        }
+    }
+
+    func applyReverb(mix: Float, persist: Bool = true) {
+        let clamped = max(0, min(80, mix))
+        reverbMix = clamped
+        reverbNode.wetDryMix = clamped
+        if persist {
+            PlayerSettings.shared.reverbMix = clamped
+        }
+    }
+
+    func setReverbRoom(_ preset: AVAudioUnitReverbPreset) {
+        reverbNode.loadFactoryPreset(preset)
+        HapticManager.selection()
+    }
+
+    // MARK: - Dual-Deck DJ Mixer ("Mix with another song")
+    func loadMixTrack(_ track: Track, autoPlay: Bool = true) {
+        guard let url = ensureFileExists(track) else { return }
+        do {
+            let file = try AVAudioFile(forReading: url)
+            scheduleTokenB += 1
+            playerB.stop()
+            fileB = file
+            mixTrack = track
+            seekOffsetB = 0
+            mixCurrentTime = 0
+            let sr = file.processingFormat.sampleRate
+            mixDuration = sr > 0 ? Double(file.length) / sr : track.durationSeconds
+
+            reconnectPlayer(playerB, to: mixerB, format: file.processingFormat)
+            startEngineIfNeeded()
+            scheduleFrom(deck: .b, offsetSeconds: 0, file: file)
+
+            if autoPlay {
+                playerB.play()
+                isMixPlaying = true
+                if crossfader == 0 {
+                    crossfader = 0.5
+                    applyCrossfader()
+                }
+                startProgressLoop()
+            }
+            HapticManager.medium()
+        } catch {
+            errorMessage = "Impossible de charger le mix : \(error.localizedDescription)"
+            HapticManager.error()
+        }
+    }
+
+    func toggleMixPlayPause() {
+        guard mixTrack != nil else { return }
+        if isMixPlaying {
+            playerB.pause()
+            isMixPlaying = false
+        } else {
+            startEngineIfNeeded()
+            if mixCurrentTime >= max(0, mixDuration - 0.15), let fileB {
+                seekMix(to: 0, file: fileB)
+            }
+            playerB.play()
+            isMixPlaying = true
+            startProgressLoop()
+        }
+        HapticManager.light()
+    }
+
+    func seekMix(to seconds: Double) {
+        guard let fileB else { return }
+        seekMix(to: seconds, file: fileB)
+    }
+
+    private func seekMix(to seconds: Double, file: AVAudioFile) {
+        let clamped = max(0, min(mixDuration, seconds))
+        scheduleTokenB += 1
+        let wasPlaying = isMixPlaying
+        playerB.stop()
+        seekOffsetB = clamped
+        mixCurrentTime = clamped
+        scheduleFrom(deck: .b, offsetSeconds: clamped, file: file)
+        if wasPlaying {
+            startEngineIfNeeded()
+            playerB.play()
+        }
+    }
+
+    func stopAndClearMix() {
+        scheduleTokenB += 1
+        playerB.stop()
+        fileB = nil
+        mixTrack = nil
+        isMixPlaying = false
+        mixCurrentTime = 0
+        mixDuration = 0
+        crossfader = 0
+        applyCrossfader()
+        HapticManager.warning()
+    }
+
+    func applyCrossfader() {
+        let x = max(0, min(1, crossfader))
+        // Equal-power crossfade curve for pro DJ smoothness
+        let gainA = Float(cos(x * .pi / 2)) * deckAVolume
+        let gainB = Float(sin(x * .pi / 2)) * deckBVolume
+        mixerA.outputVolume = mixTrack == nil ? deckAVolume : gainA
+        mixerB.outputVolume = mixTrack == nil ? 0 : gainB
+    }
+
+    // MARK: - Scheduling & Progress
+    private enum Deck { case a, b }
+
+    private func reconnectPlayer(_ player: AVAudioPlayerNode, to mixer: AVAudioMixerNode, format: AVAudioFormat) {
+        engine.disconnectNodeOutput(player)
+        engine.connect(player, to: mixer, format: format)
+    }
+
+    private func scheduleFrom(deck: Deck, offsetSeconds: Double, file: AVAudioFile) {
+        let sr = file.processingFormat.sampleRate
+        guard sr > 0 else { return }
+        let startFrame = AVAudioFramePosition(max(0, offsetSeconds * sr))
+        let totalFrames = file.length
+        guard startFrame < totalFrames else { return }
+        let frameCount = AVAudioFrameCount(totalFrames - startFrame)
+        let token = deck == .a ? scheduleTokenA : scheduleTokenB
+        let player = deck == .a ? playerA : playerB
+
+        player.scheduleSegment(file, startingFrame: startFrame, frameCount: frameCount, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if deck == .a, self.scheduleTokenA == token, self.isPlaying {
+                    self.playNext(automatic: true)
+                } else if deck == .b, self.scheduleTokenB == token, self.isMixPlaying {
+                    self.isMixPlaying = false
+                    self.mixCurrentTime = self.mixDuration
+                }
+            }
+        }
+    }
+
+    private func startProgressLoop() {
+        progressTask?.cancel()
+        progressTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self else { return }
+                if self.isPlaying, let nodeTime = self.playerA.lastRenderTime, let playerTime = self.playerA.playerTime(forNodeTime: nodeTime) {
+                    let elapsed = Double(playerTime.sampleTime) / playerTime.sampleRate
+                    self.currentTime = max(0, min(self.duration, self.seekOffsetA + elapsed))
+                    self.checkAutoCrossfade()
+                }
+                if self.isMixPlaying, let nodeTime = self.playerB.lastRenderTime, let playerTime = self.playerB.playerTime(forNodeTime: nodeTime) {
+                    let elapsed = Double(playerTime.sampleTime) / playerTime.sampleRate
+                    self.mixCurrentTime = max(0, min(self.mixDuration, self.seekOffsetB + elapsed))
+                }
+                if !self.isPlaying && !self.isMixPlaying {
+                    return
+                }
+            }
+        }
+    }
+
+    private func checkAutoCrossfade() {
+        let settings = PlayerSettings.shared
+        guard settings.autoCrossfadeEnabled,
+              mixTrack == nil,
+              !isAutoCrossfading,
+              !queue.isEmpty,
+              duration > settings.crossfadeDuration + 2 else { return }
+        let remaining = duration - currentTime
+        if remaining <= settings.crossfadeDuration && remaining > 0.2 {
+            isAutoCrossfading = true
+            playNext(automatic: true)
+        }
+    }
+
+    private func ensureFileExists(_ track: Track) -> URL? {
+        let url = track.audioURL
+        if FileManager.default.fileExists(atPath: url.path) {
+            return url
+        }
+        errorMessage = "Fichier audio introuvable pour « \(track.title) »."
+        HapticManager.error()
+        return nil
+    }
+
+    // MARK: - Lock Screen & Control Center
+    private func configureRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                if self?.isPlaying == false { self?.togglePlayPause() }
+            }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                if self?.isPlaying == true { self?.togglePlayPause() }
+            }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.togglePlayPause() }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playNext() }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playPrevious() }
+            return .success
+        }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            Task { @MainActor in self?.seek(to: posEvent.positionTime) }
+            return .success
+        }
+    }
+
+    private func updateNowPlayingInfo() {
+        guard let track = currentTrack else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.artist,
+            MPMediaItemPropertyAlbumTitle: track.album,
+            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? playbackSpeed : 0.0
+        ]
+        if let artURL = track.artworkURL, let img = UIImage(contentsOfFile: artURL.path) {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func observeInterruptions() {
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self,
+                  let userInfo = notification.userInfo,
+                  let typeVal = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: typeVal) else { return }
+            Task { @MainActor in
+                switch type {
+                case .began:
+                    if self.isPlaying { self.togglePlayPause() }
+                case .ended:
+                    if let optVal = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt,
+                       AVAudioSession.InterruptionOptions(rawValue: optVal).contains(.shouldResume) {
+                        if !self.isPlaying && self.currentTrack != nil {
+                            self.togglePlayPause()
+                        }
+                    }
+                @unknown default:
+                    break
+                }
+            }
+        }
+    }
+}
