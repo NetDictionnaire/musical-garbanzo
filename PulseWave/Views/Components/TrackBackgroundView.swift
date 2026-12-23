@@ -15,44 +15,53 @@ struct TrackBackgroundView: View {
     @State private var theme = ThemeManager.shared
 
     var body: some View {
-        ZStack {
-            theme.backgroundColor
+        GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            let h = max(1, geo.size.height)
 
-            switch track.backgroundMode {
-            case .autoColor:
-                subtleThemeGlow(hex: track.backgroundColorHex)
-            case .customColor:
-                richColorLayer(hex: track.backgroundColorHex)
-            case .image:
-                imageLayer
-            case .gif:
-                if let url = track.backgroundMediaURL, FileManager.default.fileExists(atPath: url.path) {
-                    AnimatedGIFView(url: url)
-                        .scaledToFill()
-                        .clipped()
-                } else {
-                    imageLayer
-                }
-            case .video:
-                if let url = track.backgroundMediaURL, FileManager.default.fileExists(atPath: url.path) {
-                    LoopingVideoBackgroundView(url: url)
-                } else {
+            ZStack {
+                theme.backgroundColor
+
+                switch track.backgroundMode {
+                case .autoColor:
+                    subtleThemeGlow(hex: track.backgroundColorHex)
+                case .customColor:
                     richColorLayer(hex: track.backgroundColorHex)
+                case .image:
+                    imageLayer(width: w, height: h)
+                case .gif:
+                    if let url = track.backgroundMediaURL, FileManager.default.fileExists(atPath: url.path) {
+                        AnimatedGIFView(url: url)
+                            .frame(width: w, height: h)
+                            .clipped()
+                    } else {
+                        imageLayer(width: w, height: h)
+                    }
+                case .video:
+                    if let url = track.backgroundMediaURL, FileManager.default.fileExists(atPath: url.path) {
+                        LoopingVideoBackgroundView(url: url)
+                            .frame(width: w, height: h)
+                            .clipped()
+                    } else {
+                        richColorLayer(hex: track.backgroundColorHex)
+                    }
+                }
+
+                if dimmed && (track.backgroundMode == .image || track.backgroundMode == .gif || track.backgroundMode == .video) {
+                    LinearGradient(
+                        colors: [
+                            Color.black.opacity(0.32),
+                            Color.black.opacity(0.42),
+                            Color.black.opacity(0.76),
+                            Color.black.opacity(0.90)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
             }
-
-            if dimmed && (track.backgroundMode == .image || track.backgroundMode == .gif || track.backgroundMode == .video) {
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(0.32),
-                        Color.black.opacity(0.42),
-                        Color.black.opacity(0.76),
-                        Color.black.opacity(0.90)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
+            .frame(width: w, height: h)
+            .clipped()
         }
         .ignoresSafeArea()
     }
@@ -95,12 +104,14 @@ struct TrackBackgroundView: View {
     }
 
     @ViewBuilder
-    private var imageLayer: some View {
+    private func imageLayer(width: CGFloat, height: CGFloat) -> some View {
         let targetURL = track.backgroundMediaURL ?? track.artworkURL
         if let targetURL, let img = UIImage(contentsOfFile: targetURL.path) {
             Image(uiImage: img)
                 .resizable()
                 .scaledToFill()
+                .frame(width: width, height: height)
+                .clipped()
                 .blur(radius: track.backgroundMediaURL == nil ? 28 : 4)
                 .clipped()
         } else {
@@ -120,7 +131,13 @@ struct AnimatedGIFView: UIViewRepresentable {
         imageView.backgroundColor = .clear
         imageView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         imageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        imageView.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        imageView.setContentHuggingPriority(.defaultLow, for: .vertical)
         return imageView
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIImageView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 1, height: proposal.height ?? 1)
     }
 
     func updateUIView(_ uiView: UIImageView, context: Context) {

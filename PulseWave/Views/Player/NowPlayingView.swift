@@ -14,6 +14,13 @@ struct NowPlayingView: View {
     @State private var showEQSheet = false
     @State private var showMixPicker = false
     @State private var showThemePicker = false
+    @State private var dragOffsetY: CGFloat = 0
+
+    private func closePlayer() {
+        HapticManager.light()
+        audio.isPresentingNowPlaying = false
+        dismiss()
+    }
 
     var body: some View {
         if let track = audio.currentTrack {
@@ -26,26 +33,32 @@ struct NowPlayingView: View {
             let titleInk: Color = theme.resolvedTitleColor(for: track, onMediaBackground: useLightInk)
             let playBg: Color = useLightInk ? .white : AppTheme.buttonPrimaryBg
             let playFg: Color = useLightInk ? Color(hex: "#151822") : AppTheme.buttonPrimaryFg
-            let controlIconBg: Color = useLightInk ? Color.black.opacity(0.28) : AppTheme.surfaceElevated
+            let controlIconBg: Color = useLightInk ? Color.black.opacity(0.36) : AppTheme.surfaceElevated
             let waveformPlayed: Color = useLightInk ? .white : (theme.isDarkBackground ? AppTheme.accent : Color(hex: "#151822"))
             let waveformUnplayed: Color = useLightInk ? Color.white.opacity(0.28) : primaryInk.opacity(0.18)
 
-            ZStack {
-                TrackBackgroundView(track: track, dimmed: true)
+            GeometryReader { screenGeo in
+                let artSize = min(310, max(210, screenGeo.size.width - 72))
 
-                VStack(spacing: 14) {
-                    // Top bar (exact left screen reference: ⌄  Now Playing  ♫)
+                VStack(spacing: 12) {
+                    // Drag indicator grabber (visual cue for swipe-down to dismiss)
+                    Capsule()
+                        .fill(primaryInk.opacity(useLightInk ? 0.45 : 0.22))
+                        .frame(width: 40, height: 4.5)
+                        .padding(.top, 8)
+
+                    // Top bar (clearly visible inside safe area: ⌄ left, Now Playing center, × right)
                     HStack {
                         Button {
-                            HapticManager.light()
-                            dismiss()
+                            closePlayer()
                         } label: {
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 17, weight: .semibold))
+                                .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(primaryInk)
                                 .frame(width: 40, height: 40)
-                                .background(hasFullMediaBG ? controlIconBg : .clear, in: Circle())
+                                .background(controlIconBg, in: Circle())
                         }
+                        .accessibilityLabel("Réduire le lecteur")
 
                         Spacer()
 
@@ -56,25 +69,24 @@ struct NowPlayingView: View {
                         Spacer()
 
                         Button {
-                            HapticManager.tap()
-                            showQueue = true
+                            closePlayer()
                         } label: {
-                            Image(systemName: "music.note.list")
-                                .font(.system(size: 17, weight: .semibold))
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(primaryInk)
                                 .frame(width: 40, height: 40)
-                                .background(hasFullMediaBG ? controlIconBg : .clear, in: Circle())
+                                .background(controlIconBg, in: Circle())
                         }
+                        .accessibilityLabel("Fermer le lecteur")
                     }
                     .padding(.horizontal, 18)
-                    .padding(.top, 10)
 
                     Spacer(minLength: 4)
 
                     // Hero artwork (cleanly compacts when GIF/Video Canvas background is active!)
                     if track.backgroundMode == .video || track.backgroundMode == .gif {
                         VStack(spacing: 10) {
-                            ArtworkView(track: track, size: 128, cornerRadius: 22)
+                            ArtworkView(track: track, size: 124, cornerRadius: 22)
                                 .shadow(color: .black.opacity(0.45), radius: 22, x: 0, y: 12)
                             HStack(spacing: 5) {
                                 Image(systemName: track.backgroundMode.icon)
@@ -87,9 +99,8 @@ struct NowPlayingView: View {
                             .padding(.vertical, 5)
                             .background(.black.opacity(0.42), in: Capsule())
                         }
-                        .padding(.vertical, 44)
+                        .padding(.vertical, 36)
                     } else {
-                        let artSize = min(310, UIScreen.main.bounds.width - 70)
                         ArtworkView(track: track, size: artSize, cornerRadius: 30)
                             .shadow(
                                 color: (useLightInk ? Color.black : Color(hex: track.backgroundColorHex))
@@ -102,7 +113,7 @@ struct NowPlayingView: View {
                             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: audio.isPlaying)
                     }
 
-                    Spacer(minLength: 6)
+                    Spacer(minLength: 4)
 
                     // Centered Title + Artist flanked by Heart (left) & Ellipsis (right)
                     HStack(alignment: .center, spacing: 10) {
@@ -312,23 +323,54 @@ struct NowPlayingView: View {
                         ) { showMixPicker = true }
 
                         quickPill(
+                            title: "File",
+                            icon: "list.bullet",
+                            active: !audio.queue.isEmpty,
+                            useLightInk: useLightInk
+                        ) { showQueue = true }
+
+                        quickPill(
                             title: "Fond",
-                            icon: "sparkles",
+                            icon: "paintpalette",
                             active: track.backgroundMode != .autoColor || track.titleColorHex != nil,
                             useLightInk: useLightInk
                         ) { showEdit = true }
-
-                        quickPill(
-                            title: "Thème",
-                            icon: "paintpalette",
-                            active: false,
-                            useLightInk: useLightInk
-                        ) { showThemePicker = true }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
                 }
+                .frame(width: screenGeo.size.width, height: screenGeo.size.height)
+                .background {
+                    TrackBackgroundView(track: track, dimmed: true)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: dragOffsetY > 4 ? 28 : 0, style: .continuous))
+                .offset(y: dragOffsetY)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 16, coordinateSpace: .local)
+                        .onChanged { value in
+                            let dy = value.translation.height
+                            let dx = abs(value.translation.width)
+                            // Only intercept clear downward vertical swipes (never block horizontal waveform scrubbing!)
+                            guard dy > 0 && dy > dx * 1.4 else { return }
+                            dragOffsetY = dy
+                        }
+                        .onEnded { value in
+                            let dy = value.translation.height
+                            let predicted = value.predictedEndTranslation.height
+                            if dragOffsetY > 110 || (dy > 40 && predicted > 240) {
+                                withAnimation(.easeOut(duration: 0.22)) {
+                                    dragOffsetY = screenGeo.size.height
+                                }
+                                closePlayer()
+                            } else {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                                    dragOffsetY = 0
+                                }
+                            }
+                        }
+                )
             }
+            .onAppear { dragOffsetY = 0 }
             .sheet(isPresented: $showQueue) {
                 QueueSheet()
             }
@@ -370,7 +412,20 @@ struct NowPlayingView: View {
                 }
             }
         } else {
-            AppTheme.background.ignoresSafeArea()
+            ZStack {
+                AppTheme.background.ignoresSafeArea()
+                VStack(spacing: 16) {
+                    Text("Aucune lecture en cours")
+                        .font(.headline)
+                        .foregroundStyle(AppTheme.textSecondary)
+                    Button("Fermer") { closePlayer() }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(AppTheme.buttonPrimaryFg)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        .background(AppTheme.buttonPrimaryBg, in: Capsule())
+                }
+            }
         }
     }
 
