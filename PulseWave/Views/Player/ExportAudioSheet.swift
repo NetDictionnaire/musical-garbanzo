@@ -247,6 +247,7 @@ struct ExportAudioSheet: View {
             )
             context.insert(newTrack)
             try? context.save()
+            PulseWaveBackupManager.scheduleAutoBackup(context: context)
             addedCopy = true
             HapticManager.success()
         } catch {

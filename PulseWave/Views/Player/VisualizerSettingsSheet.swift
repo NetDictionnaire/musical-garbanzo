@@ -69,6 +69,7 @@ struct VisualizerSettingsSheet: View {
                                     track.preferredVisualizerThickness = nil
                                     track.preferredVisualizerGlow = nil
                                     try? context.save()
+                                    PulseWaveBackupManager.scheduleAutoBackup(context: context)
                                     scope = 0
                                     loadState(forScope: 0)
                                     HapticManager.warning()
@@ -370,6 +371,7 @@ struct VisualizerSettingsSheet: View {
             track.preferredVisualizerThickness = thickness
             track.preferredVisualizerGlow = glow
             try? context.save()
+            PulseWaveBackupManager.scheduleAutoBackup(context: context)
         } else {
             settings.visualizerStyle = style
             settings.visualizerPlacement = placement

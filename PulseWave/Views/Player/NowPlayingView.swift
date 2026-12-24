@@ -171,6 +171,7 @@ struct NowPlayingView: View {
                         Button {
                             track.isFavorite.toggle()
                             try? context.save()
+                            PulseWaveBackupManager.scheduleAutoBackup(context: context)
                             HapticManager.selection()
                         } label: {
                             Image(systemName: track.isFavorite ? "heart.fill" : "heart")

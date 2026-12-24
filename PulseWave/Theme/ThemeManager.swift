@@ -34,6 +34,7 @@ final class ThemeManager {
     static let shared = ThemeManager()
 
     private let defaults = UserDefaults.standard
+    private var isLoading = false
 
     static let presets: [ThemeBackgroundPreset] = [
         // Light presets (first matches uploaded reference screenshot)
@@ -59,20 +60,20 @@ final class ThemeManager {
     ]
 
     var appearanceModeRaw: String {
-        didSet { defaults.set(appearanceModeRaw, forKey: Keys.mode) }
+        didSet { defaults.set(appearanceModeRaw, forKey: Keys.mode); persistToFileIfReady() }
     }
 
     var backgroundHex: String {
-        didSet { defaults.set(backgroundHex, forKey: Keys.bgHex) }
+        didSet { defaults.set(backgroundHex, forKey: Keys.bgHex); persistToFileIfReady() }
     }
 
     var accentHex: String {
-        didSet { defaults.set(accentHex, forKey: Keys.accentHex) }
+        didSet { defaults.set(accentHex, forKey: Keys.accentHex); persistToFileIfReady() }
     }
 
     /// Optional global override for track titles across the app (empty = auto contrast)
     var globalTitleHex: String {
-        didSet { defaults.set(globalTitleHex, forKey: Keys.titleHex) }
+        didSet { defaults.set(globalTitleHex, forKey: Keys.titleHex); persistToFileIfReady() }
     }
 
     var appearanceMode: ThemeAppearanceMode {
@@ -199,10 +200,56 @@ final class ThemeManager {
         static let titleHex = "pw_theme_title_hex"
     }
 
+    func toDTO() -> PulseWaveThemeSettingsDTO {
+        PulseWaveThemeSettingsDTO(
+            appearanceModeRaw: appearanceModeRaw,
+            backgroundHex: backgroundHex,
+            accentHex: accentHex,
+            globalTitleHex: globalTitleHex
+        )
+    }
+
+    func applyDTO(_ dto: PulseWaveThemeSettingsDTO) {
+        isLoading = true
+        appearanceModeRaw = dto.appearanceModeRaw
+        backgroundHex = dto.backgroundHex
+        accentHex = dto.accentHex
+        globalTitleHex = dto.globalTitleHex
+        isLoading = false
+        persistToFile()
+    }
+
+    private func persistToFileIfReady() {
+        guard !isLoading else { return }
+        persistToFile()
+    }
+
+    private func persistToFile() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(toDTO()) else { return }
+        try? data.write(to: PulseWaveBackupManager.themeSettingsURL, options: .atomic)
+    }
+
+    private static func loadFromFile() -> PulseWaveThemeSettingsDTO? {
+        guard let data = try? Data(contentsOf: PulseWaveBackupManager.themeSettingsURL) else { return nil }
+        return try? JSONDecoder().decode(PulseWaveThemeSettingsDTO.self, from: data)
+    }
+
     private init() {
-        self.appearanceModeRaw = defaults.string(forKey: Keys.mode) ?? ThemeAppearanceMode.light.rawValue
-        self.backgroundHex = defaults.string(forKey: Keys.bgHex) ?? "#FAFAFC"
-        self.accentHex = defaults.string(forKey: Keys.accentHex) ?? "#151822"
-        self.globalTitleHex = defaults.string(forKey: Keys.titleHex) ?? ""
+        self.isLoading = true
+        if let dto = Self.loadFromFile() {
+            self.appearanceModeRaw = dto.appearanceModeRaw
+            self.backgroundHex = dto.backgroundHex
+            self.accentHex = dto.accentHex
+            self.globalTitleHex = dto.globalTitleHex
+        } else {
+            self.appearanceModeRaw = defaults.string(forKey: Keys.mode) ?? ThemeAppearanceMode.light.rawValue
+            self.backgroundHex = defaults.string(forKey: Keys.bgHex) ?? "#FAFAFC"
+            self.accentHex = defaults.string(forKey: Keys.accentHex) ?? "#151822"
+            self.globalTitleHex = defaults.string(forKey: Keys.titleHex) ?? ""
+        }
+        self.isLoading = false
+        persistToFile()
     }
 }

@@ -4,22 +4,21 @@ import SwiftUI
 @main
 struct PulseWaveApp: App {
     let modelContainer: ModelContainer
+    private let schema: Schema
+    @Environment(\.scenePhase) private var scenePhase
     @State private var audioEngine = AudioEngineManager()
     @State private var theme = ThemeManager.shared
+    @State private var didBootstrap = false
 
     init() {
-        let schema = Schema([
+        let appSchema = Schema([
             Track.self,
             Playlist.self,
             CustomEQPreset.self,
             ImportRecord.self
         ])
-        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-        do {
-            self.modelContainer = try ModelContainer(for: schema, configurations: [config])
-        } catch {
-            fatalError("Impossible d'initialiser SwiftData pour PulseWave : \(error.localizedDescription)")
-        }
+        self.schema = appSchema
+        self.modelContainer = PulseWaveBackupManager.makeModelContainer(schema: appSchema)
     }
 
     var body: some Scene {
@@ -30,9 +29,31 @@ struct PulseWaveApp: App {
                 .preferredColorScheme(theme.colorScheme)
                 .tint(theme.accentColor)
                 .onAppear {
-                    audioEngine.attachContext(modelContainer.mainContext)
+                    bootstrapIfNeeded()
+                }
+                .onChange(of: scenePhase) { _, newPhase in
+                    if newPhase == .inactive || newPhase == .background {
+                        let context = modelContainer.mainContext
+                        try? context.save()
+                        PulseWaveBackupManager.saveAutoBackup(context: context, forceDailyCheck: true)
+                    }
                 }
         }
         .modelContainer(modelContainer)
+    }
+
+    @MainActor
+    private func bootstrapIfNeeded() {
+        guard !didBootstrap else { return }
+        didBootstrap = true
+
+        let context = modelContainer.mainContext
+        audioEngine.attachContext(context)
+        PulseWaveBackupManager.bootstrapRecoveryIfNeeded(schema: schema, context: context)
+        if PulseWaveBackupManager.isDatabaseEmptyOfUserData(context: context) {
+            Task { @MainActor in
+                _ = await PulseWaveBackupManager.recoverOrphanedAudioFiles(context: context)
+            }
+        }
     }
 }

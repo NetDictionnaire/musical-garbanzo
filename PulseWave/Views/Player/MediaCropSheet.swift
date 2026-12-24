@@ -248,6 +248,7 @@ struct MediaCropSheet: View {
             track.backgroundOffsetY = isDefault ? nil : offsetY
         }
         try? context.save()
+        PulseWaveBackupManager.scheduleAutoBackup(context: context)
         HapticManager.success()
     }
 }

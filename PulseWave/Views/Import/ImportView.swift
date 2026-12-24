@@ -367,6 +367,7 @@ struct ImportView: View {
             context.insert(track)
             context.insert(ImportRecord(title: track.title, source: imported.source, originalURL: raw, success: true, message: "Importé (\(track.formattedDuration))"))
             try? context.save()
+            PulseWaveBackupManager.scheduleAutoBackup(context: context)
             linkText = ""
             feedbackBanner = (false, "« \(track.title) » ajouté et prêt à écouter !")
             HapticManager.success()
@@ -532,6 +533,7 @@ struct ImportView: View {
             let note = config.isTrimmed ? "Coupé & importé (\(track.formattedDuration))" : "Importé (\(track.formattedDuration))"
             context.insert(ImportRecord(title: track.title, source: item.source, success: true, message: note))
             try? context.save()
+            PulseWaveBackupManager.scheduleAutoBackup(context: context)
             feedbackBanner = (false, config.isTrimmed ? "« \(track.title) » coupé et importé !" : "« \(track.title) » importé !")
             HapticManager.success()
             audio.play(track)
@@ -611,6 +613,7 @@ struct ImportView: View {
             }
         }
         try? context.save()
+        PulseWaveBackupManager.scheduleAutoBackup(context: context)
         if importedCount > 0 {
             feedbackBanner = (false, "\(importedCount) fichier\(importedCount > 1 ? "s" : "") importé\(importedCount > 1 ? "s" : "") !")
             HapticManager.success()

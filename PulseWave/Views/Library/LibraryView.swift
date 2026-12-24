@@ -208,6 +208,7 @@ struct LibraryView: View {
                                                     }
                                                     context.delete(playlist)
                                                     try? context.save()
+                                                    PulseWaveBackupManager.scheduleAutoBackup(context: context)
                                                     HapticManager.warning()
                                                 } label: {
                                                     Label("Supprimer la playlist", systemImage: "trash")
@@ -346,6 +347,7 @@ struct LibraryView: View {
                     let p = Playlist(name: clean, accentHex: newPlaylistHex)
                     context.insert(p)
                     try? context.save()
+                    PulseWaveBackupManager.scheduleAutoBackup(context: context)
                     HapticManager.success()
                 }
             }
@@ -420,6 +422,7 @@ struct LibraryView: View {
         MediaStorageManager.deleteTrackFiles(track)
         context.delete(track)
         try? context.save()
+        PulseWaveBackupManager.scheduleAutoBackup(context: context)
         HapticManager.warning()
     }
 }

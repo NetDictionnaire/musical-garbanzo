@@ -274,6 +274,7 @@ struct HomeView: View {
         MediaStorageManager.deleteTrackFiles(track)
         context.delete(track)
         try? context.save()
+        PulseWaveBackupManager.scheduleAutoBackup(context: context)
         HapticManager.warning()
     }
 }

@@ -53,6 +53,7 @@ struct EditPlaylistSheet: View {
                                     playlist.coverFileName = nil
                                     playlist.updatedAt = .now
                                     try? context.save()
+                                    PulseWaveBackupManager.scheduleAutoBackup(context: context)
                                     statusMessage = "Image retirée."
                                     HapticManager.warning()
                                 }
@@ -190,6 +191,7 @@ struct EditPlaylistSheet: View {
                         playlist.accentHex = accentHex
                         playlist.updatedAt = .now
                         try? context.save()
+                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                         HapticManager.success()
                         dismiss()
                     }
@@ -215,6 +217,7 @@ struct EditPlaylistSheet: View {
                         customAccent = Color(hex: saved.dominantHex)
                         playlist.updatedAt = .now
                         try? context.save()
+                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                         statusMessage = "Image mise à jour !"
                         HapticManager.success()
                     }
@@ -233,6 +236,7 @@ struct EditPlaylistSheet: View {
                         customAccent = Color(hex: saved.dominantHex)
                         playlist.updatedAt = .now
                         try? context.save()
+                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                         statusMessage = "Image importée !"
                         HapticManager.success()
                     }

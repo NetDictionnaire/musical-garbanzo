@@ -169,6 +169,7 @@ struct LyricsSheet: View {
                         track.lyricsText = content
                         draft = content
                         try? context.save()
+                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                         isEditing = false
                         syncBanner = "Fichier paroles importé !"
                         HapticManager.success()
@@ -230,6 +231,7 @@ struct LyricsSheet: View {
                 let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                 track.lyricsText = trimmed.isEmpty ? nil : draft
                 try? context.save()
+                PulseWaveBackupManager.scheduleAutoBackup(context: context)
                 isEditing = false
                 HapticManager.success()
             } label: {
@@ -475,6 +477,7 @@ struct LyricsSheet: View {
                     Button("-0.5s") {
                         track.lyricsOffsetSeconds = (track.lyricsOffsetSeconds ?? 0) - 0.5
                         try? context.save()
+                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                         HapticManager.light()
                     }
                     .font(.caption2.weight(.bold))
@@ -491,6 +494,7 @@ struct LyricsSheet: View {
                     Button("+0.5s") {
                         track.lyricsOffsetSeconds = (track.lyricsOffsetSeconds ?? 0) + 0.5
                         try? context.save()
+                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                         HapticManager.light()
                     }
                     .font(.caption2.weight(.bold))
@@ -505,6 +509,7 @@ struct LyricsSheet: View {
                         Button("0s") {
                             track.lyricsOffsetSeconds = nil
                             try? context.save()
+                            PulseWaveBackupManager.scheduleAutoBackup(context: context)
                             HapticManager.light()
                         }
                         .font(.caption2.weight(.bold))
@@ -688,6 +693,7 @@ struct LyricsSheet: View {
         track.lyricsText = lyrics
         track.lyricsOffsetSeconds = nil
         try? context.save()
+        PulseWaveBackupManager.scheduleAutoBackup(context: context)
         syncBanner = cand.isSynced ? "Synchro chargée depuis LRCLIB" : "Paroles chargées (texte simple)"
         HapticManager.success()
     }
@@ -782,6 +788,7 @@ struct LyricsStyleSheet: View {
                                 track.lyricsBackgroundRaw = nil
                                 track.lyricsCentered = nil
                                 try? context.save()
+                                PulseWaveBackupManager.scheduleAutoBackup(context: context)
                                 scope = 0
                                 loadState(forScope: 0)
                                 HapticManager.warning()
@@ -934,6 +941,7 @@ struct LyricsStyleSheet: View {
             track.lyricsBackgroundRaw = selectedBG.rawValue
             track.lyricsCentered = centered
             try? context.save()
+            PulseWaveBackupManager.scheduleAutoBackup(context: context)
         } else {
             settings.lyricsFontStyle = selectedFont
             settings.lyricsFontScale = fontScale

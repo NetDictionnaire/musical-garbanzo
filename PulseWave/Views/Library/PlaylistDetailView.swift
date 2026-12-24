@@ -193,6 +193,7 @@ struct PlaylistDetailView: View {
                                         playlist.trackIds.remove(at: pos)
                                         playlist.updatedAt = .now
                                         try? context.save()
+                                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                                         HapticManager.warning()
                                     }
                                 }
@@ -233,6 +234,7 @@ struct PlaylistDetailView: View {
                 playlist.trackIds.append(selected.id.uuidString)
                 playlist.updatedAt = .now
                 try? context.save()
+                PulseWaveBackupManager.scheduleAutoBackup(context: context)
                 HapticManager.success()
             }
         }

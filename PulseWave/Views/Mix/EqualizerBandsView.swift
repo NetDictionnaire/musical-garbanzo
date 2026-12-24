@@ -79,6 +79,7 @@ struct EqualizerSectionView: View {
                                     Button {
                                         context.delete(preset)
                                         try? context.save()
+                                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                                         HapticManager.warning()
                                     } label: {
                                         Image(systemName: "xmark")
@@ -174,6 +175,7 @@ struct EqualizerSectionView: View {
                 let preset = CustomEQPreset(name: clean, gains: audio.eqGains, reverbMix: audio.reverbMix)
                 context.insert(preset)
                 try? context.save()
+                PulseWaveBackupManager.scheduleAutoBackup(context: context)
                 audio.activeCustomPresetName = clean
                 HapticManager.success()
             }

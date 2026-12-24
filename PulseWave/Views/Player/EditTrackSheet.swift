@@ -535,6 +535,7 @@ struct EditTrackSheet: View {
                         track.titleColorHex = customTitleColorHex
                         track.tags = selectedTags
                         try? context.save()
+                        PulseWaveBackupManager.scheduleAutoBackup(context: context)
                         HapticManager.success()
                         dismiss()
                     }
@@ -714,6 +715,7 @@ struct EditTrackSheet: View {
                 track.abLoopStart = nil
                 track.abLoopEnd = nil
                 try? context.save()
+                PulseWaveBackupManager.scheduleAutoBackup(context: context)
                 audio.reloadIfCurrent(track)
                 statusMessage = "Son recoupé (\(track.formattedDuration)) !"
             } else {
@@ -736,6 +738,7 @@ struct EditTrackSheet: View {
                 copyTrack.tags = selectedTags
                 context.insert(copyTrack)
                 try? context.save()
+                PulseWaveBackupManager.scheduleAutoBackup(context: context)
                 statusMessage = "Copie coupée ajoutée (\(copyTrack.formattedDuration)) !"
             }
             HapticManager.success()
