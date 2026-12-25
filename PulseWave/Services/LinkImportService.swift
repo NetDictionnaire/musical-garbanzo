@@ -32,14 +32,14 @@ struct ImportedLinkPayload: Sendable {
 }
 
 enum LinkImportService {
-    /// Tests reachability of a user-configured Cobalt v10 instance.
+    /// Tests reachability of a user-configured Cobalt v10/v11 instance.
     static func testCobaltInstance(baseURL: String) async throws -> String {
         guard let url = normalizedEndpoint(from: baseURL) else {
             throw LinkImportError.invalidURL
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 10
+        request.timeoutInterval = 60
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
@@ -70,7 +70,7 @@ enum LinkImportService {
         // Attempt public oEmbed metadata fetch in parallel for rich title/artist/cover!
         async let metaTask = fetchOEmbedMetadata(for: trimmed, source: source)
 
-        let downloadURL: URL
+        let tempFile: URL
         var suggestedExt: String?
         var suggestedTitle: String?
 
@@ -83,19 +83,36 @@ enum LinkImportService {
             let cobaltResult = try await resolveWithCobalt(
                 targetURL: trimmed,
                 cobaltBaseURL: base,
+                downloadMode: "audio",
                 format: PlayerSettings.shared.importAudioFormat,
                 bitrate: PlayerSettings.shared.importAudioBitrate
             )
-            downloadURL = cobaltResult.url
             suggestedTitle = cobaltResult.filename
             suggestedExt = cobaltResult.ext
-        } else {
-            downloadURL = originalURL
-            suggestedExt = originalURL.pathExtension.isEmpty ? nil : originalURL.pathExtension.lowercased()
-        }
 
-        await onStatus("Téléchargement haute qualité…")
-        let tempFile = try await downloadToTempFile(from: downloadURL, fallbackExt: suggestedExt ?? "mp3")
+            await onStatus("Téléchargement haute qualité…")
+            if let downloaded = try? await downloadToTempFile(from: cobaltResult.url, fallbackExt: suggestedExt ?? "mp3") {
+                tempFile = downloaded
+            } else {
+                // Fallback for Cobalt v11 / Render containers where audio-only tunnel returns 0 bytes:
+                // fetch video via downloadMode="auto" and extract AAC locally on the iPhone.
+                await onStatus("Téléchargement vidéo & extraction locale…")
+                let autoResult = try await resolveWithCobalt(
+                    targetURL: trimmed,
+                    cobaltBaseURL: base,
+                    downloadMode: "auto",
+                    format: PlayerSettings.shared.importAudioFormat,
+                    bitrate: PlayerSettings.shared.importAudioBitrate
+                )
+                suggestedTitle = autoResult.filename ?? suggestedTitle
+                suggestedExt = autoResult.ext
+                tempFile = try await downloadToTempFile(from: autoResult.url, fallbackExt: suggestedExt ?? "mp4")
+            }
+        } else {
+            suggestedExt = originalURL.pathExtension.isEmpty ? nil : originalURL.pathExtension.lowercased()
+            await onStatus("Téléchargement haute qualité…")
+            tempFile = try await downloadToTempFile(from: originalURL, fallbackExt: suggestedExt ?? "mp3")
+        }
         defer { try? FileManager.default.removeItem(at: tempFile) }
 
         let finalAudio: (fileName: String, duration: Double)
@@ -144,10 +161,11 @@ enum LinkImportService {
         )
     }
 
-    // MARK: - Cobalt v10 REST API
+    // MARK: - Cobalt v10/v11 REST API
     private static func resolveWithCobalt(
         targetURL: String,
         cobaltBaseURL: String,
+        downloadMode: String = "audio",
         format: AudioExportFormat,
         bitrate: String
     ) async throws -> (url: URL, filename: String?, ext: String?) {
@@ -157,7 +175,7 @@ enum LinkImportService {
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 35
+        request.timeoutInterval = 75
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token = KeychainHelper.getCobaltToken(), !token.isEmpty {
@@ -167,12 +185,14 @@ enum LinkImportService {
             request.setValue(value, forHTTPHeaderField: "Authorization")
         }
 
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "url": targetURL,
-            "downloadMode": "audio",
-            "audioFormat": format.rawValue,
-            "audioBitrate": bitrate
+            "downloadMode": downloadMode
         ]
+        if downloadMode == "audio" {
+            payload["audioFormat"] = format.rawValue
+            payload["audioBitrate"] = bitrate
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -258,6 +278,11 @@ enum LinkImportService {
             try FileManager.default.removeItem(at: dest)
         }
         try FileManager.default.moveItem(at: tempLocation, to: dest)
+        let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard size > 0 else {
+            try? FileManager.default.removeItem(at: dest)
+            throw LinkImportError.downloadFailed("Le serveur a renvoyé un fichier vide (0 octet).")
+        }
         return dest
     }
 
